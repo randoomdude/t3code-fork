@@ -24,6 +24,18 @@ export type ThreadDetailsLimits =
 // collectLimitAccounts keys its input by environment; the card reads one, so any id serves.
 const CARD_ENVIRONMENT = EnvironmentId.make("thread-details");
 
+export function deepSeekThreadUsage(provider: ServerProvider | undefined, model: string | null) {
+  if (
+    !provider?.enabled ||
+    provider.driver !== "opencode" ||
+    provider.usageLimits?.needsUsageAccess
+  )
+    return undefined;
+  if (model !== "opencode/deepseek-v4.1-flash-free" && model !== "deepseek-v4.1-flash-free")
+    return undefined;
+  return provider.usageLimits?.deepSeekFree;
+}
+
 export function resolveThreadDetailsLimits(
   providerInstanceId: ProviderInstanceId | null,
   model: string | null,

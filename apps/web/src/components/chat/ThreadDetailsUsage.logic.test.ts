@@ -7,7 +7,11 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  deepSeekThreadUsage,
+  poolSources,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -58,6 +62,34 @@ function claudeInstance(usageLimits: ServerProviderUsageLimits): ServerProvider 
     usageLimits,
   };
 }
+
+it("shows local DeepSeek counts even without a Go quota and only for the matching model", () => {
+  const period = {
+    requests: 5,
+    input: 100,
+    output: 30,
+    reasoning: 10,
+    cached: 50,
+    cost: 0,
+    limits: 1,
+  };
+  const deepSeekFree = { today: period, week: period };
+  const provider = {
+    ...claudeInstance({ ...unsupported, deepSeekFree }),
+    driver: ProviderDriverKind.make("opencode"),
+    instanceId: ProviderInstanceId.make("opencode"),
+  };
+  const model = "opencode/deepseek-v4.1-flash-free";
+  expect(deepSeekThreadUsage(provider, model)).toBe(deepSeekFree);
+  expect(deepSeekThreadUsage(provider, "qwenlocal/qwen")).toBeUndefined();
+  expect(
+    deepSeekThreadUsage(
+      { ...provider, usageLimits: { ...unsupported, deepSeekFree, needsUsageAccess: true } },
+      model,
+    ),
+  ).toBeUndefined();
+  expect(deepSeekThreadUsage({ ...provider, enabled: false }, model)).toBeUndefined();
+});
 
 interface HubAccountInput {
   readonly id: string;

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { render } from "../../../test/render";
-import { DeepSeekUsageCard } from "./DeepSeekUsageCard";
+import { DeepSeekUsageCard, DeepSeekThreadUsage } from "./DeepSeekUsageCard";
 
 const today = {
   requests: 14,
@@ -33,6 +33,18 @@ it("shows local totals and expires the retry hint without declaring a reset", as
   } finally {
     clock.mockRestore();
   }
+});
+
+it("shows the daily counts in the thread panel with a live retry hint", async () => {
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(lastLimitAt));
+  const retryAt = "2026-01-01T00:02:00.000Z";
+  await using screen = await render(
+    <DeepSeekThreadUsage usage={{ today, week, lastLimitAt, retryAt }} />,
+  );
+  for (const text of ["DeepSeek", "Today", "14", (4250).toLocaleString(), "2"]) {
+    await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+  }
+  await expect.element(screen.getByText(/Suggested retry in/)).toBeVisible();
 });
 
 it("shows recovery for a later successful step", async () => {

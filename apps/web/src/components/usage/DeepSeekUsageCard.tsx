@@ -34,6 +34,29 @@ function RetryHint({ retryAt }: { readonly retryAt: string }) {
   );
 }
 
+export function DeepSeekThreadUsage({ usage }: { readonly usage: DeepSeekFreeUsage }) {
+  const gt = useGT();
+  const { today, retryAt } = usage;
+  const label = "DeepSeek";
+  return (
+    <span className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs tabular-nums">
+      <span className="font-medium">{label}</span>
+      <span className="text-end text-muted-foreground">{gt`Today`}</span>
+      <span className="text-muted-foreground">{gt`Requests`}</span>
+      <span className="text-end">{today.requests.toLocaleString()}</span>
+      <span className="text-muted-foreground">{gt`Total tokens`}</span>
+      <span className="text-end">{total(today).toLocaleString()}</span>
+      <span className="text-muted-foreground">{gt`Rate limits`}</span>
+      <span className="text-end">{today.limits.toLocaleString()}</span>
+      {retryAt && (
+        <span className="col-span-2">
+          <RetryHint key={retryAt} retryAt={retryAt} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function DeepSeekUsageCard({
   usage,
   environment,

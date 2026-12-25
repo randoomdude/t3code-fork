@@ -158,6 +158,7 @@ import {
 } from "./sessionConfig.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
+  MAX_CREDIT_REPLY_CHARS,
   buildAntigravityCreditFallbackRequest,
   isQuotaFailure,
   runAntigravityCreditFallback,
@@ -2114,6 +2115,7 @@ interface ActiveAcpTurn {
   /** The turn already started a standalone Antigravity CLI AI-credit fallback retry. */
   creditAttempt?: boolean;
   creditRetryRunning?: boolean;
+  creditProgress?: string;
   /** Clock millis just before `session/prompt` was handed to the runtime. */
   promptSentAt: number | null;
   /** Completed when an update after dispatch matches `cancelAfterPromptStarts.isStart`. */
@@ -4326,6 +4328,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         const lastAssistantReply = (context: ActiveAcpTurn): ActiveTextSegment | null =>
           context.assistant.current ?? context.closingAssistantSegments.at(-1) ?? null;
 
+        const creditProgress = (context: ActiveAcpTurn) =>
+          [
+            context.creditProgress,
+            ...context.closingAssistantSegments.map((segment) => segment.text),
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(-MAX_CREDIT_REPLY_CHARS);
+
         const closeTextStreams = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
           yield* closeTextStream(context, "user");
           yield* closeTextStream(context, "reasoning");
@@ -4516,6 +4527,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             }
           }
           yield* closeTextStream(context, "user");
+          // A tool boundary clears the closing replies. Keep a bounded handoff
+          // for a later quota failure, which can itself arrive as the last reply.
+          if (
+            driver === "antigravity" &&
+            flavor.creditFallbackEnabled &&
+            context.closingAssistantSegments.length
+          ) {
+            context.creditProgress = creditProgress(context);
+          }
           context.closingAssistantSegments.length = 0;
         });
 
@@ -11533,7 +11553,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               driver,
               context,
               failure,
-              lastAssistantReply(context)?.text,
+              [creditProgress(context), context.assistant.current?.text].filter(Boolean).join("\n"),
               settle.promptParts,
               hostPlatform,
               creditHistory?.session === context.nativeThreadId
@@ -11592,14 +11612,24 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     return;
                   }
                   yield* terminalizeOpenForegroundTools(context, "failed");
-                  if (!answer) {
-                    yield* appendText(
-                      context,
-                      "assistant",
-                      "The CLI retry failed or timed out. Check standalone agy sign-in, model access and credit balance.",
-                      itemId,
-                    );
-                    yield* finalizeTurn(context, "failed", failure);
+                  if (typeof answer !== "string") {
+                    const message = answer?.message ?? "The Antigravity CLI retry stopped.";
+                    const resume = answer?.conversationId
+                      ? `\n\nResume in the workspace with \`agy --conversation ${answer.conversationId}\`.`
+                      : "";
+                    const progress = answer?.partialReply
+                      ? `\n\nPartial reply from the interrupted retry\n\n${answer.partialReply}`
+                      : "";
+                    yield* appendText(context, "assistant", message + resume + progress, itemId);
+                    // Only a second quota error should put subsequent delegates on cooldown.
+                    const retryFailure =
+                      answer?.class === "usage_limit"
+                        ? { ...failure, message }
+                        : makeProviderFailure({
+                            class: answer?.class ?? "provider_error",
+                            message,
+                          });
+                    yield* finalizeTurn(context, "failed", retryFailure);
                     return;
                   }
                   yield* appendText(context, "assistant", answer, itemId);
@@ -11879,7 +11909,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                           ? makeProviderFailure({
                               class: "usage_limit",
                               code: "QUOTA_EXHAUSTED",
-                              message: "Individual quota reached.",
+                              message: "Antigravity quota reached.",
                             })
                           : flavor.promptFailure?.(failure),
                       ))

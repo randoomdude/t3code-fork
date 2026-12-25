@@ -1446,7 +1446,7 @@ describe("AntigravityAdapter credit retry", () => {
               Effect.fail(
                 acpRequestError({
                   code: 429,
-                  message: "Individual quota reached. Resets in 2h.",
+                  message: "Third-party quota reached. Resets in 2h.",
                 }),
               ),
           },
@@ -1456,6 +1456,7 @@ describe("AntigravityAdapter credit retry", () => {
         const result = yield* turn.awaitTerminal();
         assert.equal(argsSeen.length, 1, result.failure?.message);
         const args = argsSeen[0]!;
+        assert.include(args, "--dangerously-skip-permissions");
         const modelFlagIndex = args.indexOf("--model");
         assert.equal(args[modelFlagIndex + 1], `${model}-high`);
         const settingsFlagIndex = args.indexOf("--settings");
@@ -1467,6 +1468,53 @@ describe("AntigravityAdapter credit retry", () => {
           "Antigravity quota reached. Retrying in Antigravity CLI with AI credits enabled.",
         );
         assert.include(itemsJson, "Completed with credits.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "passes progress across a tool boundary and keeps an interrupted retry recoverable",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-credit-progress-");
+        const prompts: string[] = [];
+        const id = "a5812531-50e4-46f3-aef9-e4c6bb99a388";
+        const agy = yield* openAgyHarness({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: (req) => {
+              prompts.push(req.prompt);
+              return Promise.resolve({
+                class: "transport_error" as const,
+                message: "Antigravity CLI timed out.",
+                partialReply: "Matched 12 entries.",
+                conversationId: id,
+              });
+            },
+          },
+          runtime: {
+            onPrompt: Effect.fn("creditProgress.onPrompt")(function* (_payload, _options, ctrl) {
+              yield* ctrl.emitSessionUpdate(u.msg("Already mapped the first group."));
+              yield* ctrl.emitSessionUpdate(u.tc("read-one", "Read roster", "read", "completed"));
+              yield* ctrl.emitSessionUpdate(u.msg("Third-party quota reached."));
+              return yield* acpRequestError({ code: 429, message: "Third-party quota reached." });
+            }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("Finish the roster");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(prompts.length, 1);
+        assert.include(prompts[0]!, "Already mapped the first group.");
+        assert.include(prompts[0]!, '["completed","Read file"]');
+        assert.equal(result.status, "failed");
+        assert.equal(result.failure?.message, "Antigravity CLI timed out.");
+        assert.equal(result.failure?.class, "transport_error");
+        assert.isNull(result.failure?.code);
+        const items = JSON.stringify(agy.harness.turnItems(turn));
+        assert.include(items, "Matched 12 entries.");
+        assert.include(items, `agy --conversation ${id}`);
       }).pipe(Effect.provide(layerSession)),
   );
 });

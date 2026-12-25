@@ -176,7 +176,7 @@ describe("buildAntigravityCreditFallbackRequest", () => {
     expect(request).toBeDefined();
     expect(request?.cwd).toBe("C:\\workspace\\project");
     expect(getArgValue(request!.args, "--model")).toBe("gemini-helium-high");
-    expect(getArgValue(request!.args, "--mode")).toBe("accept-edits");
+    expect(request!.args).toContain("--dangerously-skip-permissions");
     expect(parseSettings(request!.args)).toEqual({ useG1Credits: true });
     expect(request!.prompt).toContain("Inspect the current state first.");
     expect(request!.prompt).toContain(JSON.stringify("Partial progress here"));
@@ -307,6 +307,10 @@ describe("buildAntigravityCreditFallbackRequest", () => {
       { class: "usage_limit", code: "QUOTA_EXHAUSTED", message: "other" },
     ],
     [
+      "third-party quota notice",
+      { class: "provider_error", message: "\n⚠ Third-party quota reached. Resets in 5h." },
+    ],
+    [
       "usage_limit with exact quota message",
       { class: "usage_limit", code: "OTHER", message: ANTIGRAVITY_QUOTA_MESSAGE },
     ],
@@ -397,10 +401,10 @@ describe("buildAntigravityCreditFallbackRequest", () => {
     ["plan", "auto", "linux", "plan", true],
     ["default", "approval-required", "win32", "plan", true],
     ["default", "approval-required", "linux", "plan", true],
-    ["default", "full-access", "win32", "accept-edits", false],
+    ["default", "full-access", "win32", undefined, false],
     ["default", "auto", "win32", "accept-edits", false],
     ["default", "auto-accept-edits", "win32", "accept-edits", false],
-    ["default", "full-access", "linux", "auto", false],
+    ["default", "full-access", "linux", undefined, false],
     ["default", "auto", "linux", "auto", false],
     ["default", "auto-accept-edits", "linux", "accept-edits", false],
   ] as const)(
@@ -415,6 +419,9 @@ describe("buildAntigravityCreditFallbackRequest", () => {
         platform,
       );
       expect(getArgValue(request!.args, "--mode")).toBe(expectedMode);
+      expect(request!.args.includes("--dangerously-skip-permissions")).toBe(
+        interactionMode === "default" && runtimeMode === "full-access",
+      );
       const settings = parseSettings(request!.args);
       expect(settings.useG1Credits).toBe(true);
       if (expectsDeny) {
@@ -577,7 +584,7 @@ describe("runAntigravityCreditFallback", () => {
       0,
     ],
     ["no result event", `${JSON.stringify({ event: "progress" })}\n`, 0],
-  ])("returns null on %s", async (_label, stdout, exitCode) => {
+  ])("reports an incomplete retry on %s", async (_label, stdout, exitCode) => {
     const child = new FakeChildProcess();
     child.onStdinEnd = () => {
       queueMicrotask(() => {
@@ -590,7 +597,71 @@ describe("runAntigravityCreditFallback", () => {
       resolveExecutable: () => "agy",
       spawn: () => child,
     });
-    expect(result).toBeNull();
+    expect(result).toMatchObject({ message: expect.stringContaining("Antigravity CLI") });
+  });
+
+  it.each([
+    ["Third-party quota reached", "usage_limit"],
+    ["Deadline exceeded", "transport_error"],
+    ["Unauthenticated", "permission_error"],
+  ])(
+    "classifies a second failure (%s) without echoing provider diagnostics",
+    async (error, expected) => {
+      const child = new FakeChildProcess();
+      const promise = runAntigravityCreditFallback(sampleRequest, new AbortController().signal, {
+        resolveExecutable: () => "agy",
+        spawn: () => child,
+      });
+      child.emitStdout(
+        JSON.stringify({
+          event: "result",
+          result: { status: "ERROR", error: error + " private-data", response: "private-data" },
+        }),
+      );
+      child.emitClose(1);
+      expect(await promise).toEqual({
+        class: expected,
+        message: expect.not.stringContaining("private-data"),
+      });
+    },
+  );
+
+  it("recovers only assistant text and a safe resume ID on a headless tool denial", async () => {
+    const child = new FakeChildProcess();
+    const id = "01b42652-d31a-4edc-999d-85e64bbacbde";
+    const promise = runAntigravityCreditFallback(sampleRequest, new AbortController().signal, {
+      resolveExecutable: () => "agy",
+      spawn: () => child,
+    });
+    const send = (data: unknown) => child.emitStdout(JSON.stringify(data) + "\n");
+    send({ event: "init", conversation_id: id });
+    send({
+      event: "step_update",
+      step_update: { step_type: "tool", text_delta: "private tool output" },
+    });
+    send({
+      event: "step_update",
+      step_update: { step_type: "agent_response", text_delta: "First " },
+    });
+    send({
+      event: "step_update",
+      step_update: { step_type: "agent_response", text_delta: "finding." },
+    });
+    send({
+      event: "result",
+      result: {
+        status: "SUCCESS",
+        response: "",
+        denied_actions: [{ action: "command", target: "private command" }],
+      },
+    });
+    child.emitClose(0);
+    expect(await promise).toEqual({
+      class: "permission_error",
+      message: expect.stringContaining("denied a tool request"),
+      partialReply: "First finding.",
+      conversationId: id,
+    });
   });
 
   it("kills child and returns null when AbortSignal fires", async () => {
@@ -621,7 +692,7 @@ describe("runAntigravityCreditFallback", () => {
     expect(child.killed).toBe(false);
     child.emitStdout("猫\n");
     expect(child.killed).toBe(true);
-    expect(await promise).toBeNull();
+    expect(await promise).toMatchObject({ message: expect.stringContaining("output limit") });
   });
 
   it("cancels the retry on a stdout stream error", async () => {
@@ -632,10 +703,10 @@ describe("runAntigravityCreditFallback", () => {
     });
     child.stdoutEmitter.emit("error", new Error("broken stdout"));
     expect(child.killed).toBe(true);
-    expect(await promise).toBeNull();
+    expect(await promise).toMatchObject({ message: expect.stringContaining("connection") });
   });
 
-  it("returns null without spawning when already aborted or executable is missing", async () => {
+  it("does not spawn when already aborted or executable is missing", async () => {
     let spawnCalled = false;
     const aborted = new AbortController();
     aborted.abort();
@@ -661,11 +732,11 @@ describe("runAntigravityCreditFallback", () => {
         },
       },
     );
-    expect(missingResult).toBeNull();
+    expect(missingResult).toMatchObject({ message: expect.stringContaining("could not start") });
     expect(spawnCalled).toBe(false);
   });
 
-  it("returns null on spawn error, stdout overflow, and timeout", async () => {
+  it("distinguishes launch failure, stdout overflow and timeout", async () => {
     const errorChild = new FakeChildProcess();
     errorChild.onStdinEnd = () => {
       queueMicrotask(() => errorChild.emit("error", new Error("ENOENT")));
@@ -675,7 +746,7 @@ describe("runAntigravityCreditFallback", () => {
         resolveExecutable: () => "agy",
         spawn: () => errorChild,
       }),
-    ).toBeNull();
+    ).toMatchObject({ message: expect.stringContaining("could not start") });
 
     const overflowChild = new FakeChildProcess();
     overflowChild.onStdinEnd = () => {
@@ -687,17 +758,27 @@ describe("runAntigravityCreditFallback", () => {
         maxStdoutBytes: 64,
         spawn: () => overflowChild,
       }),
-    ).toBeNull();
+    ).toMatchObject({ message: expect.stringContaining("output limit") });
     expect(overflowChild.killed).toBe(true);
 
     const slowChild = new FakeChildProcess();
+    slowChild.onStdinEnd = () => {
+      slowChild.emitStdout('{"event":"init","conversation_id":"unsafe && echo foo"}\n');
+      slowChild.emitStdout(
+        '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Draft"}}\n',
+      );
+    };
     expect(
       await runAntigravityCreditFallback(sampleRequest, new AbortController().signal, {
         resolveExecutable: () => "agy",
         timeoutMs: 25,
         spawn: () => slowChild,
       }),
-    ).toBeNull();
+    ).toEqual({
+      class: "transport_error",
+      message: expect.stringContaining("timed out"),
+      partialReply: "Draft",
+    });
     expect(slowChild.killed).toBe(true);
   });
 });

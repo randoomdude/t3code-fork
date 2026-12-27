@@ -1,3 +1,9 @@
+import { mSource } from "gt-react";
+import {
+  deepSeekThreadUsage,
+  deepSeekWarning,
+  mentionedDeepSeekUsage,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
@@ -7,11 +13,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  deepSeekThreadUsage,
-  poolSources,
-  resolveThreadDetailsLimits,
-} from "./ThreadDetailsUsage.logic";
+import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -81,6 +83,23 @@ it("shows local DeepSeek counts even without a Go quota and only for the matchin
   };
   const model = "opencode/deepseek-v4.1-flash-free";
   expect(deepSeekThreadUsage(provider, model)).toBe(deepSeekFree);
+  const mention = "model:opencode/" + model;
+  expect(mentionedDeepSeekUsage([provider], "Use " + mention)).toBe(deepSeekFree);
+  expect(mentionedDeepSeekUsage([provider], "```txt\n" + mention + "\n```")).toBeUndefined();
+  expect(mentionedDeepSeekUsage([provider], "model:other/" + model)).toBeUndefined();
+  const warn = (successfulSteps24h: number) =>
+    deepSeekWarning(
+      {
+        ...deepSeekFree,
+        activity: { successfulSteps24h, estimatedSteps24h: 300, cutoffCount: 2 },
+      },
+      mSource,
+    );
+  expect(warn(239)).toBeNull();
+  expect(warn(240)?.warning).toBe("near");
+  expect(warn(270)?.warning).toBe("low");
+  expect(warn(285)?.warning).toBe("critical");
+  expect(warn(301)?.percent).toBeNull();
   expect(deepSeekThreadUsage(provider, "qwenlocal/qwen")).toBeUndefined();
   expect(
     deepSeekThreadUsage(

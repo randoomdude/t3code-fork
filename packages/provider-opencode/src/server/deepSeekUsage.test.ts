@@ -90,6 +90,34 @@ describe("OpenCode DeepSeek free usage", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "learns from independent free limits without treating concurrent completions as recovery",
+    () =>
+      Effect.gen(function* () {
+        const { add, read } = yield* fixture;
+        const day = 86_400_000;
+        const limit = { error: { type: "provider.free-limit", retryAfterMs: 60000 } };
+        add(now - 7 * day, { tokens });
+        for (const at of [now - 4 * day, now - 2 * day]) {
+          for (let i = 1; i <= 30; i++) add(at - i * 100, { tokens });
+          add(at, limit);
+          add(at - 10, { tokens, time: { completed: at + 20 } });
+          assert.equal(read()?.activity?.limitedBy, "free");
+          add(at + 200, limit);
+        }
+        for (let i = 1; i <= 24; i++) add(now - i * 100, { tokens });
+        assert.deepEqual(read()?.activity, {
+          successfulSteps24h: 24,
+          cutoffCount: 2,
+          estimatedSteps24h: 30,
+        });
+        assert.isUndefined(read()?.retryAt);
+        add(now - 80, { error: { status: 429 } });
+        assert.equal(read()?.activity?.limitedBy, "rate");
+        assert.equal(read()?.activity?.cutoffCount, 2);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("uses the newest provider retry hint and clears it only on a later success", () =>
     Effect.gen(function* () {
       const { add, read } = yield* fixture;

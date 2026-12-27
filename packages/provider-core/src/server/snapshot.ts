@@ -1,4 +1,7 @@
-import type { ProviderUsageLimitsUpdate } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  DeepSeekFreeUsage,
+  ProviderUsageLimitsUpdate,
+} from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import type * as Effect from "effect/Effect";
@@ -9,6 +12,7 @@ import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";
 export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {
   readonly checkedAt: string;
   readonly authLabel?: string;
+  readonly deepSeekFree?: DeepSeekFreeUsage;
   /** A full reading replaces sparse windows and clears a previous probe failure. */
   readonly complete?: boolean;
   /** The user withdrew usage access: drop every window and ask for access again. */
@@ -31,7 +35,7 @@ export interface ManagedServerProvider {
   readonly streamChanges: Stream.Stream<ServerProvider>;
   /**
    * Merge windows by ID and set any authLabel; an update with no window leaves the snapshot
-   * untouched unless it sets `needsUsageAccess`.
+   * untouched unless it sets `needsUsageAccess` or updates local DeepSeek history.
    */
   readonly applyUsageLimits: (update: ProviderUsageLimitsReport) => Effect.Effect<void>;
 }

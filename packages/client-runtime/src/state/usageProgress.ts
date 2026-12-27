@@ -1,3 +1,7 @@
+import { collectModelMentionsOutsideCodeBlocks } from "../composerModelMentions.ts";
+import type { DeepSeekFreeUsage } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { LimitPresentations } from "@t3tools/shared/usageLimits";
 import type { UsageProviderKind, UsageSummary } from "@t3tools/contracts/usage";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -87,4 +91,114 @@ export function usageLoadingState(
       for (const provider of progress.providers) providers.add(provider);
   }
   return { partial: everyProvider || providers.size > 0, everyProvider, providers };
+}
+
+export function deepSeekThreadUsage(
+  provider: ServerProvider | null | undefined,
+  model: string | null,
+) {
+  if (
+    !provider?.enabled ||
+    provider.driver !== "opencode" ||
+    provider.usageLimits?.needsUsageAccess
+  )
+    return undefined;
+  if (model !== "opencode/deepseek-v4.1-flash-free" && model !== "deepseek-v4.1-flash-free")
+    return undefined;
+  return provider.usageLimits?.deepSeekFree;
+}
+
+export const deepSeekFreeName = "DeepSeek V4.1 Flash Free";
+
+export function collectDeepSeekUsage(presentations: LimitPresentations) {
+  return [...presentations].flatMap(([id, presentation]) => {
+    const provider = presentation.serverConfig?.providers.find(
+      (p) =>
+        p.enabled &&
+        p.driver === "opencode" &&
+        p.usageLimits?.deepSeekFree &&
+        !p.usageLimits.needsUsageAccess,
+    );
+    const usage = provider?.usageLimits?.deepSeekFree;
+    return usage
+      ? [
+          {
+            id,
+            usage,
+            environment: presentations.size > 1 ? presentation.entry.target.label : undefined,
+          },
+        ]
+      : [];
+  });
+}
+
+export function deepSeekMeter(usage: DeepSeekFreeUsage, m: M) {
+  const { activity } = usage;
+  if (!activity) return null;
+  const { successfulSteps24h: count, estimatedSteps24h: reference, limitedBy } = activity;
+  const steps = m(msg`Successful steps in 24h · ${{ count }}`);
+  if (limitedBy) {
+    return {
+      label: limitedBy === "free" ? m(msg("Free limit reported")) : m(msg("Rate limit reported")),
+      detail: steps,
+      percent: null,
+      warning: limitedBy,
+    };
+  }
+  if (!reference || count === 0) {
+    return {
+      label: m(msg("Insufficient history for an estimate")),
+      detail: steps,
+      percent: null,
+      warning: null,
+    };
+  }
+  const remaining = (100 * (reference - count)) / reference;
+  const percent = Math.max(0, Math.round(remaining));
+  const warning =
+    remaining <= 5 ? "critical" : remaining <= 10 ? "low" : remaining <= 20 ? "near" : null;
+  return {
+    label:
+      remaining <= 0
+        ? m(msg("Past the estimate · availability unknown"))
+        : m(msg`Estimated remaining · ~${{ percent: Math.max(1, percent) }}%`),
+    detail: m(msg`Successful steps in 24h · ${{ count }} of ~${{ reference }}`),
+    percent: remaining <= 0 ? null : Math.max(1, percent),
+    warning,
+  };
+}
+
+export function mentionedDeepSeekUsage(
+  providers: readonly ServerProvider[] | undefined,
+  prompt: string,
+) {
+  if (!providers || !prompt.includes("deepseek-v4.1-flash-free")) return undefined;
+  for (const { instanceId, model } of collectModelMentionsOutsideCodeBlocks(prompt)) {
+    const usage = deepSeekThreadUsage(
+      providers.find((p) => p.instanceId === instanceId),
+      model,
+    );
+    if (usage) return usage;
+  }
+  return undefined;
+}
+
+export function deepSeekWarning(usage: DeepSeekFreeUsage | undefined, m: M) {
+  const meter = usage && deepSeekMeter(usage, m);
+  if (!meter?.warning) return null;
+  return {
+    ...meter,
+    title: ["DeepSeek", meter.label].join(" · "),
+    key: `${meter.warning}/${usage?.lastLimitAt ?? ""}`,
+  };
+}
+
+export function deepSeekRetryLabel(usage: DeepSeekFreeUsage, now: number, m: M) {
+  if (!usage.retryAt) return null;
+  const retry = Date.parse(usage.retryAt);
+  return retry > now
+    ? m(
+        msg`Suggested retry · ${{ time: new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(retry) }}`,
+      )
+    : m(msg("Suggested retry time passed. Availability is unknown."));
 }

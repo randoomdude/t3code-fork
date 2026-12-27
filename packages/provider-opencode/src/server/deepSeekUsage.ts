@@ -3,6 +3,73 @@ import * as NodeSqlite from "node:sqlite";
 import type { DeepSeekFreeUsage } from "@t3tools/contracts/providerUsageLimits";
 import * as DateTime from "effect/DateTime";
 
+const dayMs = 86_400_000;
+
+interface Step {
+  readonly started: number;
+  readonly at: number;
+  readonly kind: "success" | "free" | "rate";
+  readonly retryAt?: number;
+}
+
+// A 24-hour lookback is a local heuristic. OpenCode varies the free allowance with capacity.
+function recentActivity(steps: Step[], now: number) {
+  const successes: number[] = [];
+  const cutoffs: number[] = [];
+  let start = 0;
+  let lastSample = 0;
+  let lastLimit: Step | undefined;
+  let lastSuccess = 0;
+  let limitedBy: "free" | "rate" | undefined;
+  const countAt = (at: number) => {
+    while (start < successes.length && successes[start]! <= at - dayMs) start++;
+    return successes.length - start;
+  };
+  for (const step of steps.sort((a, b) => a.at - b.at || a.started - b.started)) {
+    if (step.kind === "success") {
+      successes.push(step.at);
+      // A concurrent call started before the rejection doesn't prove recovery.
+      if (!lastLimit || step.started > lastLimit.at) {
+        limitedBy = undefined;
+        lastSuccess = step.at;
+      }
+      continue;
+    }
+    const count = countAt(step.at);
+    if (
+      step.kind === "free" &&
+      limitedBy !== "free" &&
+      count > 0 &&
+      step.at >= now - 30 * dayMs &&
+      step.at - successes[0]! >= dayMs &&
+      step.at - lastSample >= dayMs
+    ) {
+      cutoffs.push(count);
+      lastSample = step.at;
+    }
+    if (step.kind === "free" || limitedBy !== "free") limitedBy = step.kind;
+    lastLimit = step;
+  }
+  cutoffs.sort((a, b) => a - b);
+  const n = cutoffs.length;
+  const consistent = n >= 2 && cutoffs[n - 1]! <= cutoffs[0]! * 1.5;
+  const median = consistent
+    ? (cutoffs[Math.floor(n / 2)]! + cutoffs[Math.floor((n - 1) / 2)]!) / 2
+    : 0;
+  const activity = {
+    successfulSteps24h: countAt(now),
+    cutoffCount: n,
+    ...(consistent ? { estimatedSteps24h: Math.max(1, Math.round(median / 10) * 10) } : {}),
+    ...(limitedBy ? { limitedBy } : {}),
+  };
+  return {
+    activity,
+    lastLimit: lastLimit?.at ?? 0,
+    lastSuccess,
+    retryAt: limitedBy ? (lastLimit?.retryAt ?? 0) : 0,
+  };
+}
+
 function emptyPeriod() {
   return { requests: 0, input: 0, output: 0, reasoning: 0, cached: 0, cost: 0, limits: 0 };
 }
@@ -36,9 +103,7 @@ export function readDeepSeekUsage(
   const weekStart = DateTime.toEpochMillis(DateTime.subtract(midnight, { days: 6 }));
   const today = emptyPeriod();
   const week = emptyPeriod();
-  let lastLimit = 0;
-  let lastSuccess = 0;
-  let retryAt = 0;
+  const history: Step[] = [];
 
   try {
     const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
@@ -71,7 +136,7 @@ export function readDeepSeekUsage(
           END
           ${hasForks ? excludeForkCopies : ""}
       `);
-      for (const row of steps.iterate(weekStart, nowMs)) {
+      for (const row of steps.iterate(nowMs - 31 * dayMs, nowMs)) {
         const limit = row.status === 429 || row.error_type === "provider.free-limit";
         const retryLimit = row.retry_status === 429 || row.retry_type === "provider.free-limit";
         const completed = positive(row.completed);
@@ -80,19 +145,31 @@ export function readDeepSeekUsage(
         const output = positive(row.output);
         const reasoning = positive(row.reasoning);
         const cached = positive(row.cache_read) + positive(row.cache_write);
-        if ((limit || retryLimit) && observed >= lastLimit) {
-          lastLimit = observed;
-          retryAt =
-            limit && positive(row.delay)
-              ? observed + positive(row.delay)
-              : retryLimit
-                ? positive(row.retry_at)
-                : 0;
+        const started = positive(row.time_created);
+        if (
+          completed &&
+          completed <= nowMs &&
+          !row.error &&
+          input + output + reasoning + cached > 0
+        ) {
+          history.push({ started, at: completed, kind: "success" });
+        } else if ((limit || retryLimit) && observed <= nowMs) {
+          const free =
+            row.error_type === "provider.free-limit" || row.retry_type === "provider.free-limit";
+          history.push({
+            started,
+            at: observed,
+            kind: free ? "free" : "rate",
+            retryAt:
+              limit && positive(row.delay)
+                ? observed + positive(row.delay)
+                : retryLimit
+                  ? positive(row.retry_at)
+                  : 0,
+          });
         }
-        if (!row.error && completed && input + output + reasoning + cached > 0) {
-          lastSuccess = Math.max(lastSuccess, completed);
-        }
-        for (const period of positive(row.time_created) >= todayStart ? [today, week] : [week]) {
+        if (started < weekStart) continue;
+        for (const period of started >= todayStart ? [today, week] : [week]) {
           period.requests++;
           period.input += input;
           period.output += output;
@@ -110,7 +187,9 @@ export function readDeepSeekUsage(
     return undefined;
   }
   if (!week.requests) return undefined;
+  const { activity, lastLimit, lastSuccess, retryAt } = recentActivity(history, nowMs);
   return {
+    activity,
     today,
     week,
     ...(lastLimit && lastLimit <= nowMs

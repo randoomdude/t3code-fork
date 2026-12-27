@@ -1,3 +1,4 @@
+import { collectDeepSeekUsage } from "@t3tools/client-runtime/state/usage-progress";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -863,21 +864,9 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
-  const deepSeekCards = [...presentations].flatMap(([id, presentation]) => {
-    const usage = presentation.serverConfig?.providers.find(
-      (provider) =>
-        provider.enabled && provider.driver === "opencode" && provider.usageLimits?.deepSeekFree,
-    )?.usageLimits?.deepSeekFree;
-    return usage
-      ? [
-          <DeepSeekUsageCard
-            key={id}
-            usage={usage}
-            environment={presentations.size > 1 ? presentation.entry.target.label : undefined}
-          />,
-        ]
-      : [];
-  });
+  const deepSeekCards = collectDeepSeekUsage(presentations).map(({ id, usage, environment }) => (
+    <DeepSeekUsageCard key={id} usage={usage} environment={environment} />
+  ));
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(

@@ -1,3 +1,9 @@
+import {
+  collectDeepSeekUsage,
+  deepSeekFreeName,
+  deepSeekMeter,
+  deepSeekRetryLabel,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -581,6 +587,7 @@ export function UsageLimitsSection({
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const deepSeekCards = collectDeepSeekUsage(selected).filter((card) => card.usage.activity);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -593,6 +600,7 @@ export function UsageLimitsSection({
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
+      deepSeekCards.length === 0 &&
       quotaSources.length === 0 ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
@@ -600,6 +608,29 @@ export function UsageLimitsSection({
             : gt`No provider on the selected environments reports subscription limits.`}
         </Text>
       ) : null}
+      {deepSeekCards.map(({ id, usage, environment }) => {
+        const meter = deepSeekMeter(usage, m);
+        if (!meter) return null;
+        const retry = deepSeekRetryLabel(usage, now, m);
+        return (
+          <View key={id} className="gap-2 rounded-[24px] bg-grouped-card p-4">
+            <Text className="text-base font-t3-medium text-foreground">
+              {[deepSeekFreeName, environment].filter(Boolean).join(" · ")}
+            </Text>
+            <Text className="text-sm font-t3-medium text-foreground">{meter.label}</Text>
+            {meter.percent !== null ? (
+              <View className="h-1.5 overflow-hidden rounded-full bg-subtle-strong">
+                <View
+                  className="h-full rounded-full bg-foreground"
+                  style={{ width: `${meter.percent}%` }}
+                />
+              </View>
+            ) : null}
+            <Text className="text-sm text-foreground-muted">{meter.detail}</Text>
+            {retry ? <Text className="text-sm text-foreground-muted">{retry}</Text> : null}
+          </View>
+        );
+      })}
       {quotaSources.map((source) => (
         <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
           <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>

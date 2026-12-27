@@ -55,3 +55,16 @@ it("shows recovery for a later successful step", async () => {
   );
   await expect.element(screen.getByText("A later request succeeded.")).toBeVisible();
 });
+
+it("distinguishes a local estimate from a confirmed free limit", async () => {
+  const activity = { successfulSteps24h: 240, estimatedSteps24h: 300, cutoffCount: 2 };
+  await using screen = await render(
+    <div>
+      <DeepSeekUsageCard usage={{ today, week, activity }} />
+      <DeepSeekThreadUsage usage={{ today, week, activity: { ...activity, limitedBy: "free" } }} />
+    </div>,
+  );
+  await expect.element(screen.getByRole("meter")).toHaveAttribute("aria-valuenow", "20");
+  await expect.element(screen.getByText("Estimated remaining · ~20%")).toBeVisible();
+  await expect.element(screen.getByText("Free limit reported")).toBeVisible();
+});

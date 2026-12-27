@@ -59,6 +59,14 @@ const DeepSeekPeriod = Schema.Struct({
 export const DeepSeekFreeUsage = Schema.Struct({
   today: DeepSeekPeriod,
   week: DeepSeekPeriod,
+  activity: Schema.optional(
+    Schema.Struct({
+      successfulSteps24h: NonNegativeInt,
+      cutoffCount: NonNegativeInt,
+      estimatedSteps24h: Schema.optional(NonNegativeInt),
+      limitedBy: Schema.optional(Schema.Literals(["free", "rate"])),
+    }),
+  ),
   lastLimitAt: Schema.optional(IsoDateTime),
   retryAt: Schema.optional(IsoDateTime),
   lastSuccessAt: Schema.optional(IsoDateTime),

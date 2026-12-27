@@ -418,6 +418,7 @@ export const OpenCodeDriver: ProviderDriver<
         ),
       ),
     );
+    const localSteps = yield* Queue.sliding<void>(1);
     const openCodeV2Adapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
@@ -425,7 +426,7 @@ export const OpenCodeDriver: ProviderDriver<
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => import("./v2/adapter.ts"),
       create: ({ make }) =>
-        make(instanceId).pipe(
+        make(instanceId, Queue.offer(localSteps, undefined).pipe(Effect.asVoid)).pipe(
           Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
         ),
     });
@@ -649,8 +650,7 @@ export const OpenCodeDriver: ProviderDriver<
     );
     // Named instances often share the same local history. Only attach it once, to
     // the built-in instance, and never attribute local steps to a configured server.
-    const checkUsageLimits = Effect.gen(function* () {
-      const limits: ServerProviderUsageLimits = yield* checkWorkspaceUsageLimits;
+    const localDeepSeekUsage = Effect.gen(function* () {
       const database = processEnv.OPENCODE_DB ?? "opencode.db";
       if (
         !effectiveConfig.enabled ||
@@ -659,7 +659,7 @@ export const OpenCodeDriver: ProviderDriver<
         database === ":memory:" ||
         !(yield* usageAccess)
       )
-        return limits;
+        return undefined;
       const dataHome =
         processEnv.XDG_DATA_HOME ||
         pathService.join(
@@ -667,10 +667,14 @@ export const OpenCodeDriver: ProviderDriver<
           ".local",
           "share",
         );
-      const deepSeekFree = readDeepSeekUsage(
+      return readDeepSeekUsage(
         pathService.resolve(dataHome, "opencode", database),
         DateTime.toEpochMillis(yield* DateTime.now),
       );
+    });
+    const checkUsageLimits = Effect.gen(function* () {
+      const limits: ServerProviderUsageLimits = yield* checkWorkspaceUsageLimits;
+      const deepSeekFree = yield* localDeepSeekUsage;
       if (!deepSeekFree) return limits;
       const result = { ...limits, deepSeekFree };
       const workspace = workspaceUsage.get(limits);
@@ -917,6 +921,23 @@ export const OpenCodeDriver: ProviderDriver<
           }),
       ),
     );
+
+    // Coalesce parallel agents' steps without polling the remote Console or blocking the turn.
+    if (instanceId === "opencode" && !serverUrl && effectiveConfig.enabled) {
+      yield* Effect.gen(function* () {
+        yield* Queue.take(localSteps);
+        yield* Effect.sleep("500 millis");
+        const deepSeekFree = yield* localDeepSeekUsage;
+        if (deepSeekFree && (yield* usageAccess)) {
+          yield* snapshot.applyUsageLimits({
+            windows: [],
+            checkedAt: DateTime.formatIso(yield* DateTime.now),
+            deepSeekFree,
+          });
+        }
+        yield* Effect.sleep("10 seconds");
+      }).pipe(Effect.forever, Effect.forkScoped);
+    }
 
     return {
       instanceId,

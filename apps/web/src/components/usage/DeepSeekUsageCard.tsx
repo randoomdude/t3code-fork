@@ -1,8 +1,9 @@
 import type { DeepSeekFreeUsage } from "@t3tools/contracts/providerUsageLimits";
-import { useGT } from "gt-react";
+import { deepSeekFreeName, deepSeekMeter } from "@t3tools/client-runtime/state/usage-progress";
+import { useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-const modelName = "OpenCode \u00b7 DeepSeek V4.1 Flash Free";
+const modelName = ["OpenCode", deepSeekFreeName].join(" · ");
 
 type Period = DeepSeekFreeUsage["today"];
 
@@ -34,6 +35,49 @@ function RetryHint({ retryAt }: { readonly retryAt: string }) {
   );
 }
 
+function DeepSeekMeter({
+  usage,
+  compact = false,
+}: {
+  readonly usage: DeepSeekFreeUsage;
+  readonly compact?: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const meter = deepSeekMeter(usage, m);
+  if (!meter) return null;
+  const color =
+    meter.warning === "critical" ? "bg-destructive" : meter.warning ? "bg-warning" : "bg-primary";
+  return (
+    <span className="col-span-2 grid gap-1.5 text-xs">
+      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className={meter.warning ? "font-medium text-warning-foreground" : "font-medium"}>
+          {meter.label}
+        </span>
+        {!compact && <span className="text-muted-foreground">{meter.detail}</span>}
+      </span>
+      {meter.percent !== null && (
+        <span
+          role="meter"
+          aria-label={meter.label}
+          aria-valuenow={meter.percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="block h-1.5 overflow-hidden rounded-full bg-muted"
+        >
+          <span
+            className={`block h-full rounded-full ${color}`}
+            style={{ width: `${meter.percent}%` }}
+          />
+        </span>
+      )}
+      {!compact && meter.percent !== null && (
+        <span className="text-muted-foreground">{gt`Based on local history. OpenCode may change the free limit.`}</span>
+      )}
+    </span>
+  );
+}
+
 export function DeepSeekThreadUsage({ usage }: { readonly usage: DeepSeekFreeUsage }) {
   const gt = useGT();
   const { today, retryAt } = usage;
@@ -42,6 +86,7 @@ export function DeepSeekThreadUsage({ usage }: { readonly usage: DeepSeekFreeUsa
     <span className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs tabular-nums">
       <span className="font-medium">{label}</span>
       <span className="text-end text-muted-foreground">{gt`Today`}</span>
+      <DeepSeekMeter usage={usage} compact />
       <span className="text-muted-foreground">{gt`Requests`}</span>
       <span className="text-end">{today.requests.toLocaleString()}</span>
       <span className="text-muted-foreground">{gt`Total tokens`}</span>
@@ -86,8 +131,9 @@ export function DeepSeekUsageCard({
           {modelName}
           {environment && ` · ${environment}`}
         </h2>
-        <p className="text-xs text-muted-foreground">{gt`Local usage includes failed requests. Remaining quota is unknown.`}</p>
+        <p className="text-xs text-muted-foreground">{gt`Request totals include failed attempts.`}</p>
       </header>
+      <DeepSeekMeter usage={usage} />
       <div className="overflow-x-auto">
         <table className="w-full text-right text-xs">
           <thead className="text-muted-foreground">

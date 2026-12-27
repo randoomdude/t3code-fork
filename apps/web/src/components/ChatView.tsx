@@ -1,4 +1,10 @@
 import {
+  deepSeekThreadUsage,
+  deepSeekWarning,
+  mentionedDeepSeekUsage,
+} from "@t3tools/client-runtime/state/usage-progress";
+import { GaugeIcon } from "lucide-react";
+import {
   composerRequiresModifier,
   composerShortcutEmpty,
 } from "@t3tools/client-runtime/composer-shortcut-context";
@@ -1685,6 +1691,17 @@ export default function ChatView(props: ChatViewProps) {
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+  const mentionedUsage = useComposerDraftStore((store) =>
+    mentionedDeepSeekUsage(
+      providerStatuses,
+      store.getComposerDraft(composerDraftTarget)?.prompt ?? "",
+    ),
+  );
+  const deepSeekAlert = deepSeekWarning(
+    deepSeekThreadUsage(activeProviderStatus, activeUsageModel) ?? mentionedUsage,
+    messages,
+  );
+  const [dismissedDeepSeek, dismissDeepSeek] = useState<string | null>(null);
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -3264,6 +3281,16 @@ export default function ChatView(props: ChatViewProps) {
     );
     const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    if (deepSeekAlert && dismissedDeepSeek !== `${composerDraftTargetKey}/${deepSeekAlert.key}`) {
+      usageLimitsItems.push({
+        id: "deepseek-free",
+        variant: deepSeekAlert.warning === "critical" ? "error" : "warning",
+        icon: <GaugeIcon />,
+        title: deepSeekAlert.title,
+        description: deepSeekAlert.detail,
+        onDismiss: () => dismissDeepSeek(`${composerDraftTargetKey}/${deepSeekAlert.key}`),
+      });
+    }
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
     const freshSessionItems =

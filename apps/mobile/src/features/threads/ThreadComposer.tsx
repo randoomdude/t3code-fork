@@ -1,3 +1,8 @@
+import {
+  deepSeekThreadUsage,
+  deepSeekWarning,
+  mentionedDeepSeekUsage,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -41,7 +46,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -413,6 +418,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     reportFailure: false,
   });
   // Updating a queued message saves `/usage-limits` as its text.
+  const deepSeekAlert = deepSeekWarning(
+    deepSeekThreadUsage(
+      workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId),
+      currentModelSelection.model,
+    ) ?? mentionedDeepSeekUsage(workspaceConfig?.providers, draftMessage),
+    messages,
+  );
+  const [dismissedDeepSeek, dismissDeepSeek] = useState<string | null>(null);
   const usageLimitsOffered =
     queuedEdit === null &&
     selectedProviderStatus !== null &&
@@ -1008,6 +1021,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         style={{ maxWidth: props.contentMaxWidth }}
       >
         {props.draftControls}
+        {deepSeekAlert && deepSeekAlert.key !== dismissedDeepSeek ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={gt`Dismiss warning`}
+            onPress={() => dismissDeepSeek(deepSeekAlert.key)}
+            className="rounded-xl bg-grouped-card px-4 py-2"
+          >
+            <Text className="text-sm font-t3-medium text-foreground">
+              {deepSeekAlert.title} · ×
+            </Text>
+            <Text className="text-xs text-foreground-muted">{deepSeekAlert.detail}</Text>
+          </Pressable>
+        ) : null}
         {showsCommandMenu || showDictationLevel ? (
           <ComposerPopoverAnchor passthrough={!showsCommandMenu}>
             <Animated.View

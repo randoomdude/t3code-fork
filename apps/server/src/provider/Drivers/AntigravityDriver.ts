@@ -1244,6 +1244,7 @@ export const AntigravityDriver: ProviderDriver<
               : Effect.succeed(false),
           instanceId,
           selfInvocation,
+          environment: processEnvironment,
           makeRuntime,
           withProcess: authFlow.withProcess,
           defaultModel,

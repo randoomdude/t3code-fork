@@ -6,7 +6,8 @@ import * as NodePath from "node:path";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 
 export const ANTIGRAVITY_QUOTA_MESSAGE = "You have reached your Antigravity quota for this period.";
-const QUOTA_NOTICE = /^(?:⚠️?\s*)?(?:Individual|Third-party) quota reached\b/i;
+const QUOTA_NOTICE =
+  /^(?:⚠️?\s*)?(?:(?:Individual|Third-party) quota|(?:\d+-hour|weekly) third-party usage limit) reached\b/i;
 const CREDIT_ELIGIBLE_MODEL_PATTERN = /^(?:gemini|claude-(?:opus|sonnet))-[a-z0-9-]+$/;
 const GEMINI_EFFORT_MODEL_PATTERN = /^gemini-(4-(neon|carbon|hydrogen)|helium)$/;
 const CLAUDE_EFFORT_MODEL_PATTERN = /^claude-(?:opus|sonnet)-\d+-\d+$/;
@@ -52,7 +53,10 @@ interface PrintResult {
   readonly conversation_id?: unknown;
 }
 
-function printFailure(result: PrintResult | undefined, code: number | null): CreditRetryFailure {
+function printOutcome(
+  result: PrintResult | undefined,
+  code: number | null,
+): string | CreditRetryFailure {
   const error = typeof result?.error === "string" ? result.error : "";
   if (Array.isArray(result?.denied_actions) && result.denied_actions.length > 0) {
     return {
@@ -60,6 +64,13 @@ function printFailure(result: PrintResult | undefined, code: number | null): Cre
       message:
         "Antigravity CLI denied a tool request because it could not ask for approval in this mode.",
     };
+  }
+  // Print mode can report SUCCESS with only the preamble to a denied tool call.
+  const response = typeof result?.response === "string" ? result.response : "";
+  const quotaNotice =
+    QUOTA_NOTICE.test(response.trimStart()) || QUOTA_NOTICE.test(error.trimStart());
+  if (code === 0 && result?.status === "SUCCESS" && response.trim() && !quotaNotice) {
+    return response;
   }
   if (/timed? out|timeout|deadline exceeded/i.test(error)) {
     return { class: "transport_error", message: "Antigravity CLI timed out." };
@@ -71,6 +82,7 @@ function printFailure(result: PrintResult | undefined, code: number | null): Cre
     };
   }
   if (
+    quotaNotice ||
     /quota|insufficient (?:ai )?credits?|credits? (?:exhausted|limit)|resource_exhausted/i.test(
       error,
     )
@@ -556,14 +568,8 @@ export function runAntigravityCreditFallback(
       if (buffer) {
         processLine(buffer);
       }
-      const response =
-        code === 0 &&
-        result?.status === "SUCCESS" &&
-        typeof result.response === "string" &&
-        result.response.trim().length > 0
-          ? result.response
-          : failed(printFailure(result, code));
-      finish(response);
+      const outcome = printOutcome(result, code);
+      finish(typeof outcome === "string" ? outcome : failed(outcome));
     });
 
     if (signal.aborted) {

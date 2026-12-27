@@ -307,6 +307,14 @@ describe("buildAntigravityCreditFallbackRequest", () => {
       { class: "usage_limit", code: "QUOTA_EXHAUSTED", message: "other" },
     ],
     [
+      "five-hour third-party usage notice",
+      {
+        class: "provider_error",
+        message:
+          "\n⚠ 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 5s.",
+      },
+    ],
+    [
       "third-party quota notice",
       { class: "provider_error", message: "\n⚠ Third-party quota reached. Resets in 5h." },
     ],
@@ -602,6 +610,7 @@ describe("runAntigravityCreditFallback", () => {
 
   it.each([
     ["Third-party quota reached", "usage_limit"],
+    ["5-hour third-party usage limit reached", "usage_limit"],
     ["Deadline exceeded", "transport_error"],
     ["Unauthenticated", "permission_error"],
   ])(
@@ -626,43 +635,65 @@ describe("runAntigravityCreditFallback", () => {
     },
   );
 
-  it("recovers only assistant text and a safe resume ID on a headless tool denial", async () => {
+  it("rejects a quota notice returned as a successful CLI response", async () => {
     const child = new FakeChildProcess();
-    const id = "01b42652-d31a-4edc-999d-85e64bbacbde";
     const promise = runAntigravityCreditFallback(sampleRequest, new AbortController().signal, {
       resolveExecutable: () => "agy",
       spawn: () => child,
     });
-    const send = (data: unknown) => child.emitStdout(JSON.stringify(data) + "\n");
-    send({ event: "init", conversation_id: id });
-    send({
-      event: "step_update",
-      step_update: { step_type: "tool", text_delta: "private tool output" },
-    });
-    send({
-      event: "step_update",
-      step_update: { step_type: "agent_response", text_delta: "First " },
-    });
-    send({
-      event: "step_update",
-      step_update: { step_type: "agent_response", text_delta: "finding." },
-    });
-    send({
-      event: "result",
-      result: {
-        status: "SUCCESS",
-        response: "",
-        denied_actions: [{ action: "command", target: "private command" }],
-      },
-    });
+    child.emitStdout(
+      JSON.stringify({
+        event: "result",
+        result: {
+          status: "SUCCESS",
+          response: "⚠ 5-hour third-party usage limit reached. Resets in 5s.",
+        },
+      }),
+    );
     child.emitClose(0);
-    expect(await promise).toEqual({
-      class: "permission_error",
-      message: expect.stringContaining("denied a tool request"),
-      partialReply: "First finding.",
-      conversationId: id,
-    });
+    expect(await promise).toMatchObject({ class: "usage_limit" });
   });
+
+  it.each(["", "I'll check what the interrupted session left behind."])(
+    "recovers only assistant text and a safe resume ID on a headless tool denial (response %j)",
+    async (response) => {
+      const child = new FakeChildProcess();
+      const id = "01b42652-d31a-4edc-999d-85e64bbacbde";
+      const promise = runAntigravityCreditFallback(sampleRequest, new AbortController().signal, {
+        resolveExecutable: () => "agy",
+        spawn: () => child,
+      });
+      const send = (data: unknown) => child.emitStdout(JSON.stringify(data) + "\n");
+      send({ event: "init", conversation_id: id });
+      send({
+        event: "step_update",
+        step_update: { step_type: "tool", text_delta: "private tool output" },
+      });
+      send({
+        event: "step_update",
+        step_update: { step_type: "agent_response", text_delta: "First " },
+      });
+      send({
+        event: "step_update",
+        step_update: { step_type: "agent_response", text_delta: "finding." },
+      });
+      send({
+        event: "result",
+        result: {
+          status: "SUCCESS",
+          response,
+          denied_actions: [{ action: "command", target: "private command" }],
+        },
+      });
+      child.emitClose(0);
+      expect(await promise).toEqual({
+        class: "permission_error",
+        message: expect.stringContaining("denied a tool request"),
+        partialReply: "First finding.",
+        conversationId: id,
+      });
+    },
+  );
 
   it("kills child and returns null when AbortSignal fires", async () => {
     const controller = new AbortController();

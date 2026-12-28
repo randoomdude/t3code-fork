@@ -875,6 +875,7 @@
   "b5a8c2141dce8d69": ["Pasos completados en 24 h · ", ["count"]],
   "ee59395a13ddad72": "Se alcanzó el límite gratuito",
   "f76b11a3650dd464": "Se alcanzó el límite de frecuencia",
+  "b1748e3cb067695e": ["Uso estimado · ~", ["used"], "%"],
   "7a85635af968c96e": "Faltan datos para hacer una estimación",
   "36b86742312be326": "Se superó la estimación · disponibilidad desconocida",
   "628e61998150ad42": ["Restante estimado · ~", ["percent"], "%"],

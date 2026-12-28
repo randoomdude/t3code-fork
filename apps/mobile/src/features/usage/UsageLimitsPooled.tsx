@@ -618,11 +618,21 @@ export function UsageLimitsSection({
               {[deepSeekFreeName, environment].filter(Boolean).join(" · ")}
             </Text>
             <Text className="text-sm font-t3-medium text-foreground">{meter.label}</Text>
-            {meter.percent !== null ? (
-              <View className="h-1.5 overflow-hidden rounded-full bg-subtle-strong">
+            {meter.percent !== null || usage.activity?.limitedBy ? (
+              <View
+                className={
+                  usage.activity?.limitedBy
+                    ? "h-1.5 overflow-hidden rounded-full bg-danger-foreground/15"
+                    : "h-1.5 overflow-hidden rounded-full bg-subtle-strong"
+                }
+              >
                 <View
-                  className="h-full rounded-full bg-foreground"
-                  style={{ width: `${meter.percent}%` }}
+                  className={
+                    usage.activity?.limitedBy
+                      ? "h-full rounded-full bg-danger-foreground"
+                      : "h-full rounded-full bg-foreground"
+                  }
+                  style={{ width: `${meter.percent ?? 0}%` }}
                 />
               </View>
             ) : null}

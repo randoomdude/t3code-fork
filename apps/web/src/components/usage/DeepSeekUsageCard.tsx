@@ -46,12 +46,25 @@ function DeepSeekMeter({
   const m = useMessages();
   const meter = deepSeekMeter(usage, m);
   if (!meter) return null;
+  const limited = Boolean(usage.activity?.limitedBy);
   const color =
-    meter.warning === "critical" ? "bg-destructive" : meter.warning ? "bg-warning" : "bg-primary";
+    limited || meter.warning === "critical"
+      ? "bg-destructive"
+      : meter.warning
+        ? "bg-warning"
+        : "bg-primary";
   return (
     <span className="col-span-2 grid gap-1.5 text-xs">
       <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className={meter.warning ? "font-medium text-warning-foreground" : "font-medium"}>
+        <span
+          className={
+            limited
+              ? "font-medium text-destructive"
+              : meter.warning
+                ? "font-medium text-warning-foreground"
+                : "font-medium"
+          }
+        >
           {meter.label}
         </span>
         {!compact && <span className="text-muted-foreground">{meter.detail}</span>}
@@ -63,13 +76,23 @@ function DeepSeekMeter({
           aria-valuenow={meter.percent}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="block h-1.5 overflow-hidden rounded-full bg-muted"
+          className={
+            limited
+              ? "block h-1.5 overflow-hidden rounded-full bg-destructive/15"
+              : "block h-1.5 overflow-hidden rounded-full bg-muted"
+          }
         >
           <span
             className={`block h-full rounded-full ${color}`}
             style={{ width: `${meter.percent}%` }}
           />
         </span>
+      )}
+      {limited && meter.percent === null && (
+        <span
+          aria-hidden="true"
+          className="block h-1.5 rounded-full border border-dashed border-destructive/70 bg-destructive/10"
+        />
       )}
       {!compact && meter.percent !== null && (
         <span className="text-muted-foreground">{gt`Based on local history. OpenCode may change the free limit.`}</span>

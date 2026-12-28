@@ -1193,6 +1193,7 @@
   "b5a8c2141dce8d69": ["Udane kroki w ciągu 24 godz. · ", ["count"]],
   "ee59395a13ddad72": "Zgłoszono wyczerpanie bezpłatnego limitu",
   "f76b11a3650dd464": "Zgłoszono limit częstotliwości",
+  "b1748e3cb067695e": ["Szacowane użycie · ~", ["used"], "%"],
   "7a85635af968c96e": "Za mało danych do oszacowania",
   "36b86742312be326": "Przekroczono szacowany limit · dostępność nieznana",
   "628e61998150ad42": ["Szacowana pozostała część · ~", ["percent"], "%"],

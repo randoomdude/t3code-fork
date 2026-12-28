@@ -64,7 +64,24 @@ it("distinguishes a local estimate from a confirmed free limit", async () => {
       <DeepSeekThreadUsage usage={{ today, week, activity: { ...activity, limitedBy: "free" } }} />
     </div>,
   );
-  await expect.element(screen.getByRole("meter")).toHaveAttribute("aria-valuenow", "20");
+  await expect
+    .element(screen.getByRole("meter", { name: /Estimated remaining/ }))
+    .toHaveAttribute("aria-valuenow", "20");
   await expect.element(screen.getByText("Estimated remaining · ~20%")).toBeVisible();
-  await expect.element(screen.getByText("Free limit reported")).toBeVisible();
+  await expect
+    .element(screen.getByRole("meter", { name: "Free limit reported · Estimated usage · ~80%" }))
+    .toHaveAttribute("aria-valuenow", "80");
+});
+
+it("keeps the usage bar full past the baseline without implying availability", async () => {
+  const activity = {
+    limitedBy: "rate" as const,
+    successfulSteps24h: 330,
+    estimatedSteps24h: 300,
+    cutoffCount: 2,
+  };
+  await using screen = await render(<DeepSeekUsageCard usage={{ today, week, activity }} />);
+  await expect
+    .element(screen.getByRole("meter", { name: "Rate limit reported · Estimated usage · ~110%" }))
+    .toHaveAttribute("aria-valuenow", "100");
 });

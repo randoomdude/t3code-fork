@@ -692,16 +692,19 @@ export function useUsageLimitBlocks(props: {
               <Text fontSize={14} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
                 {meter.label}
               </Text>
-              {meter.percent !== null ? (
+              {meter.percent !== null || usage.activity?.limitedBy ? (
                 <View
                   layout={{ flexDirection: "row", height: 6 }}
                   style={{ background: theme.subtle, cornerRadius: 3 }}
                 >
                   <View
-                    layout={{ flex: meter.percent }}
-                    style={{ background: theme.foreground, cornerRadius: 3 }}
+                    layout={{ flex: meter.percent ?? 0 }}
+                    style={{
+                      background: usage.activity?.limitedBy ? theme.danger : theme.foreground,
+                      cornerRadius: 3,
+                    }}
                   />
-                  <View layout={{ flex: 100 - meter.percent }} />
+                  <View layout={{ flex: 100 - (meter.percent ?? 0) }} />
                 </View>
               ) : null}
               <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
@@ -756,6 +759,7 @@ export function useUsageLimitBlocks(props: {
     theme.secondary,
     theme.foreground,
     theme.groupedCard,
+    theme.danger,
     theme.subtle,
     environmentIds,
   ]);

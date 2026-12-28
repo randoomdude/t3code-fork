@@ -3990,6 +3990,7 @@
   "b5a8c2141dce8d69": ["Erfolgreiche Schritte in 24 Std. · ", ["count"]],
   "ee59395a13ddad72": "Freikontingent laut Anbieter aufgebraucht",
   "f76b11a3650dd464": "Anfragelimit gemeldet",
+  "b1748e3cb067695e": ["Geschätzte Nutzung · ~", ["used"], "%"],
   "7a85635af968c96e": "Zu wenig Daten für eine Schätzung",
   "36b86742312be326": "Schätzwert überschritten · Verfügbarkeit unbekannt",
   "628e61998150ad42": ["Geschätzt verbleibend · ~", ["percent"], "%"],

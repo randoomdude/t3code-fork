@@ -879,6 +879,7 @@
   "b5a8c2141dce8d69": ["Lyckade steg på 24 timmar · ", ["count"]],
   "ee59395a13ddad72": "Gratisgränsen har nåtts",
   "f76b11a3650dd464": "Frekvensgräns rapporterad",
+  "b1748e3cb067695e": ["Uppskattad användning · ~", ["used"], "%"],
   "7a85635af968c96e": "För lite historik för en uppskattning",
   "36b86742312be326": "Uppskattningen överskriden · tillgänglighet okänd",
   "628e61998150ad42": ["Uppskattat kvar · ~", ["percent"], "%"],

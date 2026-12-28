@@ -137,11 +137,21 @@ export function deepSeekMeter(usage: DeepSeekFreeUsage, m: M) {
   if (!activity) return null;
   const { successfulSteps24h: count, estimatedSteps24h: reference, limitedBy } = activity;
   const steps = m(msg`Successful steps in 24h · ${{ count }}`);
+  const detail = reference
+    ? m(msg`Successful steps in 24h · ${{ count }} of ~${{ reference }}`)
+    : steps;
   if (limitedBy) {
+    const notice =
+      limitedBy === "free" ? m(msg("Free limit reported")) : m(msg("Rate limit reported"));
+    // A denial takes precedence over inferred headroom. Show historical use, never available quota.
+    const used = reference ? Math.round((100 * count) / reference) : null;
     return {
-      label: limitedBy === "free" ? m(msg("Free limit reported")) : m(msg("Rate limit reported")),
-      detail: steps,
-      percent: null,
+      label: used === null ? notice : [notice, m(msg`Estimated usage · ~${{ used }}%`)].join(" · "),
+      detail:
+        used === null
+          ? [steps, m(msg("Insufficient history for an estimate"))].join(" · ")
+          : detail,
+      percent: used === null ? null : Math.min(100, used),
       warning: limitedBy,
     };
   }
@@ -162,7 +172,7 @@ export function deepSeekMeter(usage: DeepSeekFreeUsage, m: M) {
       remaining <= 0
         ? m(msg("Past the estimate · availability unknown"))
         : m(msg`Estimated remaining · ~${{ percent: Math.max(1, percent) }}%`),
-    detail: m(msg`Successful steps in 24h · ${{ count }} of ~${{ reference }}`),
+    detail,
     percent: remaining <= 0 ? null : Math.max(1, percent),
     warning,
   };

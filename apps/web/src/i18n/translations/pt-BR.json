@@ -885,6 +885,7 @@
   "b5a8c2141dce8d69": ["Etapas concluídas em 24 h · ", ["count"]],
   "ee59395a13ddad72": "Limite gratuito atingido",
   "f76b11a3650dd464": "Limite de frequência atingido",
+  "b1748e3cb067695e": ["Uso estimado · ~", ["used"], "%"],
   "7a85635af968c96e": "Histórico insuficiente para estimar",
   "36b86742312be326": "Estimativa excedida · disponibilidade desconhecida",
   "628e61998150ad42": ["Restante estimado · ~", ["percent"], "%"],

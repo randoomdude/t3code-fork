@@ -868,6 +868,7 @@
   "b5a8c2141dce8d69": ["Successful steps in 24h · ", ["count"]],
   "ee59395a13ddad72": "Free limit reported",
   "f76b11a3650dd464": "Rate limit reported",
+  "b1748e3cb067695e": ["Estimated usage · ~", ["used"], "%"],
   "7a85635af968c96e": "Insufficient history for an estimate",
   "36b86742312be326": "Past the estimate · availability unknown",
   "628e61998150ad42": ["Estimated remaining · ~", ["percent"], "%"],

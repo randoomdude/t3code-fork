@@ -1347,6 +1347,67 @@ describe("AntigravityAdapter workspace changes", () => {
 });
 
 describe("AntigravityAdapter credit retry", () => {
+  it.effect.each(["gemini-4-carbon", "gemini-4-neon"])(
+    "preserves a mid-turn follow-up on %s quota failure",
+    (model) =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-credit-steer-");
+        const instanceId = ProviderInstanceId.make("antigravity");
+        const started = yield* Deferred.make<void>();
+        const steered = yield* Deferred.make<void>();
+        const retries: string[] = [];
+        let calls = 0;
+        const agy = yield* openAgyHarness({
+          instanceId,
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          agentVersion: "1.5.11",
+          modelSelection: { instanceId, model },
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: async (req) => {
+              retries.push(req.prompt);
+              return "Completed.";
+            },
+          },
+          runtime: {
+            models: { currentModelId: model, availableModels: [{ modelId: model, name: model }] },
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: model,
+                options: [{ value: model, name: model }],
+              },
+            ],
+            onPrompt: Effect.fn("creditSteer.prompt")(function* (_payload, _opts, ctrl) {
+              if (++calls === 1) {
+                yield* ctrl.emitSessionUpdate(u.msg("Checking the files."));
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(steered);
+                return END_TURN;
+              }
+              yield* Deferred.succeed(steered, undefined);
+              return yield* acpRequestError({
+                code: 429,
+                message: "Individual quota reached. Resets in 3h.",
+              });
+            }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("Check the parser.");
+        yield* Deferred.await(started);
+        yield* turn.steer("Include the fixtures.");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(result.status, "completed", result.failure?.message);
+        assert.lengthOf(retries, 1);
+        assert.include(retries[0]!, "Check the parser.");
+        assert.include(retries[0]!, "Include the fixtures.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect.each([false, true])(
     "returns the CLI answer after quota exhaustion (RPC error: %s)",
     (rpc) =>

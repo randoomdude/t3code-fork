@@ -621,10 +621,23 @@ export const AntigravityDriver: ProviderDriver<
         }),
     });
 
+    const creditFallbackEnabled =
+      instanceId === "antigravity" && auth.authMethod === "oauth-personal"
+        ? Effect.all([
+            fileSystem
+              .exists(path.join(profileDirectory, "allow-antigravity-credit-retry"))
+              .pipe(Effect.orElseSucceed(() => false)),
+            fileSystem
+              .exists(path.join(profileDirectory, "allow-gemini-credit-retry"))
+              .pipe(Effect.orElseSucceed(() => false)),
+          ]).pipe(Effect.map(([neutral, legacy]) => neutral || legacy))
+        : Effect.succeed(false);
+
     const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
       profileMcpLogFile?: string,
+      useG1Credits = false,
     ): Effect.fn.Return<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
@@ -654,6 +667,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
       );
       const profile = yield* prepareAntigravityProfile({
+        useG1Credits,
         profileDirectory,
         baseEnv: processEnvironment,
         auth,
@@ -763,6 +777,7 @@ export const AntigravityDriver: ProviderDriver<
 
     const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
       input: AntigravityAdapterRuntimeInput,
+      useG1Credits = false,
     ): Effect.fn.Return<
       AcpSessionRuntime.AcpSessionRuntime["Service"],
       AcpErrors.AcpError | ProviderSetupError,
@@ -777,6 +792,7 @@ export const AntigravityDriver: ProviderDriver<
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
         profileMcpLogFile,
+        useG1Credits,
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
@@ -1231,21 +1247,12 @@ export const AntigravityDriver: ProviderDriver<
         const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
         return yield* makeAntigravityAdapter({
           // Paid retries require a local opt-in for this personal Google profile.
-          creditFallbackEnabled:
-            auth.authMethod === "oauth-personal"
-              ? Effect.all([
-                  fileSystem
-                    .exists(path.join(profileDirectory, "allow-antigravity-credit-retry"))
-                    .pipe(Effect.orElseSucceed(() => false)),
-                  fileSystem
-                    .exists(path.join(profileDirectory, "allow-gemini-credit-retry"))
-                    .pipe(Effect.orElseSucceed(() => false)),
-                ]).pipe(Effect.map(([neutral, legacy]) => neutral || legacy))
-              : Effect.succeed(false),
+          creditFallbackEnabled,
           instanceId,
           selfInvocation,
           environment: processEnvironment,
-          makeRuntime,
+          makeRuntime: (input) =>
+            Effect.flatMap(creditFallbackEnabled, (enabled) => makeRuntime(input, enabled)),
           withProcess: authFlow.withProcess,
           defaultModel,
           models: Effect.map(provider.snapshot.getSnapshot, (snapshot) => snapshot.models),

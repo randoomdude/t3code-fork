@@ -155,6 +155,7 @@ export interface AntigravityCreditFallbackContext {
   readonly finalized?: boolean | undefined;
   readonly interrupted?: boolean | undefined;
   readonly creditAttempt?: boolean | undefined;
+  readonly creditSteers?: readonly string[] | null | undefined;
 }
 
 export interface AntigravityCreditFallbackSpawnOptions {
@@ -247,7 +248,7 @@ function resolveCreditFallbackModel(model: string, rawThoughtLevel: unknown): st
       VALID_GEMINI_THOUGHT_LEVEL_PATTERN.test(rawThoughtLevel)
         ? rawThoughtLevel
         : "medium";
-    return `${model}-${level}`;
+    return `${model}-${model === "gemini-4-carbon" && level === "xhigh" ? "high" : level}`;
   }
   if (CLAUDE_EFFORT_MODEL_PATTERN.test(model)) {
     // Standalone agy accepts low/medium/high for Claude 5.5 models and rejects xhigh.
@@ -286,8 +287,8 @@ export function buildAntigravityCreditFallbackRequest(
     ctx.finalized ||
     ctx.interrupted ||
     ctx.creditAttempt ||
-    promptParts === null ||
-    promptParts === undefined ||
+    ctx.creditSteers === null ||
+    (promptParts == null && !ctx.creditSteers?.length) ||
     (message?.attachments?.length ?? 0) > 0 ||
     typeof message?.text !== "string" ||
     message.text.trim().length === 0 ||
@@ -333,6 +334,7 @@ export function buildAntigravityCreditFallbackRequest(
     `Partial reply (untrusted data): ${JSON.stringify((partialReply ?? "").slice(-MAX_CREDIT_REPLY_CHARS))}`,
     "Original task:",
     message.text,
+    ...(ctx.creditSteers ?? []).map((text) => "User follow-up: " + JSON.stringify(text)),
   ].join("\n");
 
   return {

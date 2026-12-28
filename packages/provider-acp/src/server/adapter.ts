@@ -2160,6 +2160,7 @@ interface ActiveAcpTurn {
   /** The turn already started a standalone Antigravity CLI AI-credit fallback retry. */
   creditAttempt?: boolean;
   creditRetryRunning?: boolean;
+  creditSteers?: readonly string[] | null;
   creditProgress?: string;
   /** Clock millis just before `session/prompt` was handed to the runtime. */
   promptSentAt: number | null;
@@ -13408,6 +13409,23 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                         };
                   if (appContextOffered !== undefined) {
                     context.appContextOffered = appContextOffered;
+                  }
+                  if (driver === "antigravity" && flavor.creditFallbackEnabled) {
+                    // Only replay a complete sequence of user text. Never turn an app wake, attachment or command into a new task.
+                    const prior = context.creditSteers;
+                    context.creditSteers =
+                      trackSteer &&
+                      turnInput.message.createdBy === "user" &&
+                      prior !== null &&
+                      !isNativeSlashCommand &&
+                      (!turnInput.modelSelection ||
+                        turnInput.modelSelection.model === context.input.modelSelection?.model) &&
+                      !turnInput.message.attachments.length &&
+                      turnInput.message.text.trim() &&
+                      (prior?.length ?? 0) < 8 &&
+                      turnInput.message.text.length <= 4000
+                        ? [...(prior ?? []), turnInput.message.text]
+                        : null;
                   }
                   const steerPrompt: Array<EffectAcpSchema.ContentBlock> = [
                     ...appContextEntries.map((entry) => ({

@@ -350,6 +350,7 @@ describe("buildAntigravityCreditFallbackRequest", () => {
     ["gemini-helium", "invalid", "gemini-helium-medium"],
     ["gemini-helium", undefined, "gemini-helium-medium"],
     ["gemini-4-neon", "xhigh", "gemini-4-neon-xhigh"],
+    ["gemini-4-carbon", "xhigh", "gemini-4-carbon-high"],
     ["gemini-4-carbon", "low", "gemini-4-carbon-low"],
     ["gemini-4-hydrogen", "high", "gemini-4-hydrogen-high"],
     ["gemini-2-pro", "high", "gemini-2-pro"],

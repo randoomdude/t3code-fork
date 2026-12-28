@@ -1,3 +1,8 @@
+import {
+  deepSeekThreadUsage,
+  deepSeekWarning,
+  mentionedDeepSeekUsage,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -713,6 +718,14 @@ export const Composer = memo(function Composer(props: {
   const savingEdit = useQueuedRunEditSaving(props.threadRef);
   // Resolved once and shared, so the command menu and its hooks don't each subscribe again.
   const picks = useThreadPicks(props.threadRef);
+  const deepSeekAlert = deepSeekWarning(
+    deepSeekThreadUsage(
+      picks.config?.providers.find((p) => p.instanceId === picks.selection?.instanceId),
+      picks.selection?.model ?? null,
+    ) ?? mentionedDeepSeekUsage(picks.config?.providers, draft),
+    m,
+  );
+  const [dismissedDeepSeek, dismissDeepSeek] = useState<string | null>(null);
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
   const { project, cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined, picks);
   // What the draft's `$skill` and `model:` mentions chip as.
@@ -2002,6 +2015,13 @@ export const Composer = memo(function Composer(props: {
             ),
           )}
           onDismiss={() => setFreshSessionPending(composerKey, false)}
+        />
+      ) : null}
+      {deepSeekAlert && deepSeekAlert.key !== dismissedDeepSeek ? (
+        <ComposerNotice
+          icon="exclamationmark.circle"
+          text={`${deepSeekAlert.title} · ${deepSeekAlert.detail}`}
+          onDismiss={() => dismissDeepSeek(deepSeekAlert.key)}
         />
       ) : null}
       {usageOpenedAt === null ? null : (

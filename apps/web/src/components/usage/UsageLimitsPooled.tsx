@@ -1,3 +1,4 @@
+import { collectDeepSeekUsage } from "@t3tools/client-runtime/state/usage-progress";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -28,6 +29,7 @@ import {
   useState,
 } from "react";
 
+import { DeepSeekUsageCard } from "./DeepSeekUsageCard";
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -862,6 +864,9 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
+  const deepSeekCards = collectDeepSeekUsage(presentations).map(({ id, usage, environment }) => (
+    <DeepSeekUsageCard key={id} usage={usage} environment={environment} />
+  ));
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const unplacedLinks = externalLinks.filter(
@@ -872,6 +877,7 @@ export function UsageLimitsPooled({
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
+      deepSeekCards.length === 0 &&
       quotaSources.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
@@ -902,6 +908,7 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
+      {deepSeekCards}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>

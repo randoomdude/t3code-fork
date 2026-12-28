@@ -1346,6 +1346,242 @@ describe("AntigravityAdapter workspace changes", () => {
   );
 });
 
+describe("AntigravityAdapter credit retry", () => {
+  it.effect.each(["gemini-4-carbon", "gemini-4-neon"])(
+    "preserves a mid-turn follow-up on %s quota failure",
+    (model) =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-credit-steer-");
+        const instanceId = ProviderInstanceId.make("antigravity");
+        const started = yield* Deferred.make<void>();
+        const steered = yield* Deferred.make<void>();
+        const retries: string[] = [];
+        let calls = 0;
+        const agy = yield* openAgyHarness({
+          instanceId,
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          agentVersion: "1.5.11",
+          modelSelection: { instanceId, model },
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: async (req) => {
+              retries.push(req.prompt);
+              return "Completed.";
+            },
+          },
+          runtime: {
+            models: { currentModelId: model, availableModels: [{ modelId: model, name: model }] },
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: model,
+                options: [{ value: model, name: model }],
+              },
+            ],
+            onPrompt: Effect.fn("creditSteer.prompt")(function* (_payload, _opts, ctrl) {
+              if (++calls === 1) {
+                yield* ctrl.emitSessionUpdate(u.msg("Checking the files."));
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(steered);
+                return END_TURN;
+              }
+              yield* Deferred.succeed(steered, undefined);
+              return yield* acpRequestError({
+                code: 429,
+                message: "Individual quota reached. Resets in 3h.",
+              });
+            }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("Check the parser.");
+        yield* Deferred.await(started);
+        yield* turn.steer("Include the fixtures.");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(result.status, "completed", result.failure?.message);
+        assert.lengthOf(retries, 1);
+        assert.include(retries[0]!, "Check the parser.");
+        assert.include(retries[0]!, "Include the fixtures.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect.each([false, true])(
+    "returns the CLI answer after quota exhaustion (RPC error: %s)",
+    (rpc) =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-credit-");
+        const answer = Promise.withResolvers<string>();
+        const prompts: string[] = [];
+        const agy = yield* openAgyHarness({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: (req) => {
+              prompts.push(req.prompt);
+              return answer.promise;
+            },
+          },
+          runtime: {
+            onPrompt: () =>
+              rpc
+                ? Effect.fail(
+                    acpRequestError({
+                      code: 429,
+                      message: "Individual quota reached. Resets in 2h.",
+                    }),
+                  )
+                : Effect.succeed({ stopReason: "refusal" as const }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn(
+          "Finish the requested edits",
+          rpc ? {} : { createdBy: "agent", creationSource: "server" },
+        );
+        if (!rpc) {
+          yield* Queue.take(agy.promptCallbacks);
+          yield* agy.send(AGY_USAGE);
+          yield* TestClock.adjust("5 seconds");
+        }
+        answer.resolve("Completed the edits.");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(prompts.length, 1, result.failure?.message);
+        assert.equal(result.status, "completed");
+        assert.include(JSON.stringify(agy.harness.turnItems(turn)), "Completed the edits.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect.each(["claude-opus-5-5", "claude-sonnet-5-5"] as const)(
+    "retries Antigravity %s with AI credits enabled and model-neutral notice",
+    (model) =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-claude-credit-");
+        const answer = Promise.withResolvers<string>();
+        const argsSeen: Array<ReadonlyArray<string>> = [];
+        const agy = yield* openAgyHarness({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("antigravity"),
+            model,
+            options: [{ id: "thought_level", value: "high" }],
+          },
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: (req) => {
+              argsSeen.push(req.args);
+              return answer.promise;
+            },
+          },
+          runtime: {
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: model,
+                options: [{ value: model, name: model }],
+              },
+              {
+                id: "thought_level",
+                name: "Thought level",
+                category: "thought_level",
+                type: "select",
+                currentValue: "high",
+                options: [
+                  { value: "low", name: "Low" },
+                  { value: "medium", name: "Medium" },
+                  { value: "high", name: "High" },
+                ],
+              },
+            ],
+            models: {
+              currentModelId: model,
+              availableModels: [{ modelId: model, name: model }],
+            },
+            onPrompt: () =>
+              Effect.fail(
+                acpRequestError({
+                  code: 429,
+                  message: "Third-party quota reached. Resets in 2h.",
+                }),
+              ),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("Finish the Claude edits");
+        answer.resolve("Completed with credits.");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(argsSeen.length, 1, result.failure?.message);
+        const args = argsSeen[0]!;
+        assert.include(args, "--dangerously-skip-permissions");
+        const modelFlagIndex = args.indexOf("--model");
+        assert.equal(args[modelFlagIndex + 1], `${model}-high`);
+        const settingsFlagIndex = args.indexOf("--settings");
+        assert.deepEqual(JSON.parse(args[settingsFlagIndex + 1] ?? "{}"), { useG1Credits: true });
+        assert.equal(result.status, "completed");
+        const itemsJson = JSON.stringify(agy.harness.turnItems(turn));
+        assert.include(
+          itemsJson,
+          "Antigravity quota reached. Retrying in Antigravity CLI with AI credits enabled.",
+        );
+        assert.include(itemsJson, "Completed with credits.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "passes progress across a tool boundary and keeps an interrupted retry recoverable",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-credit-progress-");
+        const prompts: string[] = [];
+        const id = "a5812531-50e4-46f3-aef9-e4c6bb99a388";
+        const agy = yield* openAgyHarness({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          cwd: profile.dir,
+          profileDirectory: profile.dir,
+          flavorOverrides: {
+            creditFallbackEnabled: Effect.succeed(true),
+            creditFallbackRunner: (req) => {
+              prompts.push(req.prompt);
+              return Promise.resolve({
+                class: "transport_error" as const,
+                message: "Antigravity CLI timed out.",
+                partialReply: "Matched 12 entries.",
+                conversationId: id,
+              });
+            },
+          },
+          runtime: {
+            onPrompt: Effect.fn("creditProgress.onPrompt")(function* (_payload, _options, ctrl) {
+              yield* ctrl.emitSessionUpdate(u.msg("Already mapped the first group."));
+              yield* ctrl.emitSessionUpdate(u.tc("read-one", "Read roster", "read", "completed"));
+              yield* ctrl.emitSessionUpdate(u.msg("Third-party quota reached."));
+              return yield* acpRequestError({ code: 429, message: "Third-party quota reached." });
+            }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("Finish the roster");
+        const result = yield* turn.awaitTerminal();
+        assert.equal(prompts.length, 1);
+        assert.include(prompts[0]!, "Already mapped the first group.");
+        assert.include(prompts[0]!, '["completed","Read file"]');
+        assert.equal(result.status, "failed");
+        assert.equal(result.failure?.message, "Antigravity CLI timed out.");
+        assert.equal(result.failure?.class, "transport_error");
+        assert.isNull(result.failure?.code);
+        const items = JSON.stringify(agy.harness.turnItems(turn));
+        assert.include(items, "Matched 12 entries.");
+        assert.include(items, `agy --conversation ${id}`);
+      }).pipe(Effect.provide(layerSession)),
+  );
+});
+
 describe("AntigravityAdapter silent prompts", () => {
   // regression: #44286 agy finished the reply but never answered session/prompt
   it.effect("completes a silent prompt whose session log already records the finished reply", () =>

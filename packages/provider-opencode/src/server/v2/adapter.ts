@@ -712,6 +712,7 @@ const isUsageLimit = (error: {
   readonly message: string;
   readonly response?: { readonly body?: string | undefined } | undefined;
 }) =>
+  error.type === "provider.free-limit" ||
   (error.type === "provider.quota" && error.status !== 402) ||
   (error.type === "provider.rate-limit" && !isServerFault(error.response?.body)) ||
   claudeUsageLimit(error.message) !== undefined;
@@ -913,7 +914,10 @@ const stepTokenUsage = (step: Tokens, maxTokens: number | undefined, updatedAt: 
   updatedAt: DateTime.formatIso(updatedAt),
 });
 
-export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: ProviderInstanceId) {
+export const make = Effect.fn("OpenCode2Adapter.make")(function* (
+  instanceId: ProviderInstanceId,
+  onDeepSeekStep: Effect.Effect<void> = Effect.void,
+) {
   const server = yield* OpenCode2Server.OpenCode2Server;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
@@ -3755,6 +3759,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           return;
         case "session.step.ended":
         case "session.step.failed": {
+          if (turn.models.has("opencode/deepseek-v4.1-flash-free")) yield* onDeepSeekStep;
           const tokens = event.data.tokens;
           if (tokens === undefined) return;
           turn.steps += 1;
@@ -3792,6 +3797,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           return yield* endExecution(state, turn, { status: "interrupted" });
         case "session.execution.failed": {
           const { type, message, status, response } = event.data.error;
+          if (type === "provider.free-limit") yield* onDeepSeekStep;
           return yield* endExecution(state, turn, {
             status: "failed",
             failure: makeProviderFailure({

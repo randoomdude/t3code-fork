@@ -1,3 +1,9 @@
+import { mSource } from "gt-react";
+import {
+  deepSeekThreadUsage,
+  deepSeekWarning,
+  mentionedDeepSeekUsage,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageLimits,
@@ -58,6 +64,51 @@ function claudeInstance(usageLimits: ServerProviderUsageLimits): ServerProvider 
     usageLimits,
   };
 }
+
+it("shows local DeepSeek counts even without a Go quota and only for the matching model", () => {
+  const period = {
+    requests: 5,
+    input: 100,
+    output: 30,
+    reasoning: 10,
+    cached: 50,
+    cost: 0,
+    limits: 1,
+  };
+  const deepSeekFree = { today: period, week: period };
+  const provider = {
+    ...claudeInstance({ ...unsupported, deepSeekFree }),
+    driver: ProviderDriverKind.make("opencode"),
+    instanceId: ProviderInstanceId.make("opencode"),
+  };
+  const model = "opencode/deepseek-v4.1-flash-free";
+  expect(deepSeekThreadUsage(provider, model)).toBe(deepSeekFree);
+  const mention = "model:opencode/" + model;
+  expect(mentionedDeepSeekUsage([provider], "Use " + mention)).toBe(deepSeekFree);
+  expect(mentionedDeepSeekUsage([provider], "```txt\n" + mention + "\n```")).toBeUndefined();
+  expect(mentionedDeepSeekUsage([provider], "model:other/" + model)).toBeUndefined();
+  const warn = (successfulSteps24h: number) =>
+    deepSeekWarning(
+      {
+        ...deepSeekFree,
+        activity: { successfulSteps24h, estimatedSteps24h: 300, cutoffCount: 2 },
+      },
+      mSource,
+    );
+  expect(warn(239)).toBeNull();
+  expect(warn(240)?.warning).toBe("near");
+  expect(warn(270)?.warning).toBe("low");
+  expect(warn(285)?.warning).toBe("critical");
+  expect(warn(301)?.percent).toBeNull();
+  expect(deepSeekThreadUsage(provider, "qwenlocal/qwen")).toBeUndefined();
+  expect(
+    deepSeekThreadUsage(
+      { ...provider, usageLimits: { ...unsupported, deepSeekFree, needsUsageAccess: true } },
+      model,
+    ),
+  ).toBeUndefined();
+  expect(deepSeekThreadUsage({ ...provider, enabled: false }, model)).toBeUndefined();
+});
 
 interface HubAccountInput {
   readonly id: string;

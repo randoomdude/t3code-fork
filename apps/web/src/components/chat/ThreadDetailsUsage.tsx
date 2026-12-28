@@ -1,3 +1,4 @@
+import { deepSeekThreadUsage } from "@t3tools/client-runtime/state/usage-progress";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -39,6 +40,7 @@ import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { DeepSeekThreadUsage } from "../usage/DeepSeekUsageCard";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { AccountChip, accountInitials } from "../usage/UsageLimitsPooled";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
@@ -110,6 +112,7 @@ export function ThreadDetailsUsage({
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
 
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
+  const deepSeek = deepSeekThreadUsage(provider, model);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
   const notice = limits && limitsNotice(limits, m);
   const windows =
@@ -155,7 +158,7 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  if (!deepSeek && !resolved && quotas.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -170,7 +173,15 @@ export function ThreadDetailsUsage({
         ref={limitsRef}
         className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 gap-y-1 text-xs"
       >
-        {limits?.needsUsageAccess && providerInstanceId !== null ? (
+        {deepSeek ? (
+          <Link
+            to="/usage"
+            onClick={openUsageLimits}
+            className="col-span-3 rounded-lg px-2.5 py-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <DeepSeekThreadUsage usage={deepSeek} />
+          </Link>
+        ) : limits?.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
             instanceId={providerInstanceId}

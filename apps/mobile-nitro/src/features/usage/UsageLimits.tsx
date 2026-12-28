@@ -1,3 +1,9 @@
+import {
+  collectDeepSeekUsage,
+  deepSeekFreeName,
+  deepSeekMeter,
+  deepSeekRetryLabel,
+} from "@t3tools/client-runtime/state/usage-progress";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
@@ -630,6 +636,7 @@ export function useUsageLimitBlocks(props: {
     if (!enabled) return [];
     const selected = selectPresentations(presentations, selectedEnvironmentIds);
     const pools = collectLimitPools(collectLimitAccounts(selected), now);
+    const deepSeekCards = collectDeepSeekUsage(selected).filter((card) => card.usage.activity);
     const quotaSources = collectHttpQuotaSources(selected);
     const notices = collectLimitNotices(selected, m);
     const externalLinks = collectExternalUsageLinks(selected, m);
@@ -640,6 +647,7 @@ export function useUsageLimitBlocks(props: {
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
+      deepSeekCards.length === 0 &&
       quotaSources.length === 0
     ) {
       const emptyText =
@@ -664,6 +672,53 @@ export function useUsageLimitBlocks(props: {
         ),
       });
       return blocks;
+    }
+    for (const { id, usage, environment } of deepSeekCards) {
+      const meter = deepSeekMeter(usage, m);
+      if (!meter) continue;
+      const retry = deepSeekRetryLabel(usage, now, m);
+      blocks.push({
+        key: `limits:deepseek:${id}`,
+        signature: JSON.stringify([meter, retry, environment]),
+        node: (
+          <View layout={CARD_SLOT_LAYOUT}>
+            <View
+              layout={{ gap: 8, padding: 16 }}
+              style={{ background: theme.groupedCard, cornerRadius: 24 }}
+            >
+              <Text fontSize={16} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
+                {[deepSeekFreeName, environment].filter(Boolean).join(" · ")}
+              </Text>
+              <Text fontSize={14} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
+                {meter.label}
+              </Text>
+              {meter.percent !== null || usage.activity?.limitedBy ? (
+                <View
+                  layout={{ flexDirection: "row", height: 6 }}
+                  style={{ background: theme.subtle, cornerRadius: 3 }}
+                >
+                  <View
+                    layout={{ flex: meter.percent ?? 0 }}
+                    style={{
+                      background: usage.activity?.limitedBy ? theme.danger : theme.foreground,
+                      cornerRadius: 3,
+                    }}
+                  />
+                  <View layout={{ flex: 100 - (meter.percent ?? 0) }} />
+                </View>
+              ) : null}
+              <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+                {meter.detail}
+              </Text>
+              {retry ? (
+                <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+                  {retry}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ),
+      });
     }
     for (const source of quotaSources) {
       blocks.push({
@@ -702,6 +757,10 @@ export function useUsageLimitBlocks(props: {
     m,
     failedLabels,
     theme.secondary,
+    theme.foreground,
+    theme.groupedCard,
+    theme.danger,
+    theme.subtle,
     environmentIds,
   ]);
 }

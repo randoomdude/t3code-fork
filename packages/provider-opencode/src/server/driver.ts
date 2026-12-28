@@ -1,5 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import { OpenCodeSettings } from "../settings.ts";
@@ -41,6 +42,7 @@ import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textG
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess, workspaceUsage } from "@t3tools/provider-core/server/usageLimits";
+import { readDeepSeekUsage } from "./deepSeekUsage.ts";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
 import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from "./openCode2Catalog.ts";
 import {
@@ -416,6 +418,7 @@ export const OpenCodeDriver: ProviderDriver<
         ),
       ),
     );
+    const localSteps = yield* Queue.sliding<void>(1);
     const openCodeV2Adapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
@@ -423,7 +426,7 @@ export const OpenCodeDriver: ProviderDriver<
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => import("./v2/adapter.ts"),
       create: ({ make }) =>
-        make(instanceId).pipe(
+        make(instanceId, Queue.offer(localSteps, undefined).pipe(Effect.asVoid)).pipe(
           Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
         ),
     });
@@ -614,7 +617,7 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(Digest.Digest, digest),
     );
     let unsupportedUsageVersion: string | undefined;
-    const checkUsageLimits = Effect.gen(function* () {
+    const checkWorkspaceUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
       const runtime = yield* runtimeProbe.get;
       if (runtime.generation === "v1" || runtime.version === unsupportedUsageVersion)
@@ -645,6 +648,39 @@ export const OpenCodeDriver: ProviderDriver<
         })),
       ),
     );
+    // Named instances often share the same local history. Only attach it once, to
+    // the built-in instance, and never attribute local steps to a configured server.
+    const localDeepSeekUsage = Effect.gen(function* () {
+      const database = processEnv.OPENCODE_DB ?? "opencode.db";
+      if (
+        !effectiveConfig.enabled ||
+        instanceId !== "opencode" ||
+        effectiveConfig.serverUrl.trim() ||
+        database === ":memory:" ||
+        !(yield* usageAccess)
+      )
+        return undefined;
+      const dataHome =
+        processEnv.XDG_DATA_HOME ||
+        pathService.join(
+          processEnv.HOME || processEnv.USERPROFILE || (yield* HostProcess.HomeDirectory),
+          ".local",
+          "share",
+        );
+      return readDeepSeekUsage(
+        pathService.resolve(dataHome, "opencode", database),
+        DateTime.toEpochMillis(yield* DateTime.now),
+      );
+    });
+    const checkUsageLimits = Effect.gen(function* () {
+      const limits: ServerProviderUsageLimits = yield* checkWorkspaceUsageLimits;
+      const deepSeekFree = yield* localDeepSeekUsage;
+      if (!deepSeekFree) return limits;
+      const result = { ...limits, deepSeekFree };
+      const workspace = workspaceUsage.get(limits);
+      if (workspace) workspaceUsage.set(result, workspace);
+      return result;
+    });
     const checkProvider = Effect.all(
       {
         // A configured loopback server reports its running version. Probe the local
@@ -885,6 +921,23 @@ export const OpenCodeDriver: ProviderDriver<
           }),
       ),
     );
+
+    // Coalesce parallel agents' steps without polling the remote Console or blocking the turn.
+    if (instanceId === "opencode" && !serverUrl && effectiveConfig.enabled) {
+      yield* Effect.gen(function* () {
+        yield* Queue.take(localSteps);
+        yield* Effect.sleep("500 millis");
+        const deepSeekFree = yield* localDeepSeekUsage;
+        if (deepSeekFree && (yield* usageAccess)) {
+          yield* snapshot.applyUsageLimits({
+            windows: [],
+            checkedAt: DateTime.formatIso(yield* DateTime.now),
+            deepSeekFree,
+          });
+        }
+        yield* Effect.sleep("10 seconds");
+      }).pipe(Effect.forever, Effect.forkScoped);
+    }
 
     return {
       instanceId,

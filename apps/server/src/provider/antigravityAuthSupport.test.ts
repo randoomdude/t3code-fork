@@ -597,7 +597,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
   );
 
   it.effect.skipIf(!symlinksSupported)(
-    "links the user's global rule files and never replaces the profile's own",
+    "imports the user's global rule files and never replaces the profile's own",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -615,12 +615,21 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         );
 
         yield* prepareAntigravityProfile({ profileDirectory, userHome });
-        expect(yield* fs.readLink(path.join(profileDirectory, "AGENTS.md"))).toBe(
-          path.join(userGemini, "AGENTS.md"),
-        );
-        expect(yield* fs.readLink(path.join(profileDirectory, "GEMINI.md"))).toBe(
-          path.join(userGemini, "GEMINI.md"),
-        );
+        if ((yield* HostProcess.Platform) === "win32") {
+          expect(yield* fs.readFileString(path.join(profileDirectory, "AGENTS.md"))).toBe(
+            "global agents rule",
+          );
+          expect(yield* fs.readFileString(path.join(profileDirectory, "GEMINI.md"))).toBe(
+            "global gemini rule",
+          );
+        } else {
+          expect(yield* fs.readLink(path.join(profileDirectory, "AGENTS.md"))).toBe(
+            path.join(userGemini, "AGENTS.md"),
+          );
+          expect(yield* fs.readLink(path.join(profileDirectory, "GEMINI.md"))).toBe(
+            path.join(userGemini, "GEMINI.md"),
+          );
+        }
         expect(yield* fs.readLink(path.join(profileDirectory, "config", "rules"))).toBe(
           path.join(userGemini, "config", "rules"),
         );
@@ -764,6 +773,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
       const profile = yield* prepareAntigravityProfile({
         profileDirectory: temporaryDirectory,
+        useG1Credits: true,
         auth: {
           authMethod: "agent-platform",
           apiKey: "vertex-secret",
@@ -778,6 +788,14 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         gcp: { project: "proj", location: "us-central1" },
       });
       expect(first).not.toContain("vertex-secret");
+      yield* prepareAntigravityProfile({
+        profileDirectory: temporaryDirectory,
+        useG1Credits: true,
+      });
+      expect(decodeJson(yield* fs.readFileString(settingsPath))).toEqual({
+        auth: { type: "oauth-personal" },
+        useG1Credits: true,
+      });
 
       yield* prepareAntigravityProfile({ profileDirectory: temporaryDirectory });
       expect(decodeJson(yield* fs.readFileString(settingsPath))).toEqual({

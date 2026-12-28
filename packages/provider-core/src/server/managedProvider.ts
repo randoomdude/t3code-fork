@@ -26,6 +26,7 @@ import {
   makeUsageLimits,
   resolveUsageLimitsAfterProbe,
   usageProbeTime,
+  workspaceUsage,
 } from "./usageLimits.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 
@@ -440,9 +441,18 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
           ? previous?.needsUsageAccess
             ? previous
             : { checkedAt: update.checkedAt, windows: [], needsUsageAccess: true as const }
-          : complete
-            ? makeUsageLimits(update)
-            : applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt });
+          : update.deepSeekFree && !previous?.needsUsageAccess
+            ? {
+                ...(previous ?? { checkedAt: update.checkedAt, windows: [] }),
+                deepSeekFree: update.deepSeekFree,
+              }
+            : complete
+              ? makeUsageLimits(update)
+              : applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt });
+        if (update.deepSeekFree && previous && usageLimits && !update.needsUsageAccess) {
+          const workspace = workspaceUsage.get(previous);
+          if (workspace) workspaceUsage.set(usageLimits, workspace);
+        }
         const { auth } = state.snapshot;
         const label = update.windows.length > 0 ? update.authLabel : undefined;
         const relabel =
@@ -634,7 +644,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (snapshot.auth.status !== "authenticated") return undefined;
     if (input.recoverUsageOnInterval && snapshot.usageLimits?.unavailable?.reason === "probeFailed")
       return input.checkUsageLimits;
-    return snapshot.usageLimits?.windows.length ? input.refreshUsageOnInterval : undefined;
+    return snapshot.usageLimits?.windows.length || snapshot.usageLimits?.deepSeekFree
+      ? input.refreshUsageOnInterval
+      : undefined;
   };
 
   const needsProviderRefresh = (snapshot: ServerProvider) =>

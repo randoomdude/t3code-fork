@@ -37,6 +37,9 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   resetPassed?: boolean;
   displayPassed?: boolean;
+  canResumeNow?: boolean;
+  isResumingNow?: boolean;
+  onResumeNow?: () => Promise<void>;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -98,9 +101,20 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
-  ) : null;
+  const showResumeAnyway =
+    !props.settled &&
+    !props.requestPending &&
+    Boolean(props.canResumeNow && props.onResumeNow) &&
+    (!canSchedule || resumes || !resetPassed);
+  const recoveryActions =
+    canSchedule || showResumeAnyway ? (
+      <RecoveryActions
+        key={`${runId}:${resetAt ?? "manual"}`}
+        {...props}
+        canSchedule={canSchedule}
+        showResumeAnyway={showResumeAnyway}
+      />
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -157,11 +171,23 @@ function usageLimitRecoveryBannerItem(
   };
 }
 
-function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: RecoveryProps) {
+function RecoveryActions({
+  runId,
+  resetAt,
+  recovery,
+  snoozedUntil,
+  canSchedule,
+  showResumeAnyway,
+  isResumingNow,
+  onResumeNow,
+  onChange,
+}: RecoveryProps & { readonly canSchedule: boolean; readonly showResumeAnyway: boolean }) {
   const m = useMessages();
   const gt = useGT();
-  const [pendingAction, setPendingAction] = useState<"resume" | "snooze" | null>(null);
-  const pending = pendingAction !== null;
+  const [pendingAction, setPendingAction] = useState<"resume" | "snooze" | "resumeNow" | null>(
+    null,
+  );
+  const pending = pendingAction !== null || Boolean(isResumingNow);
 
   const scheduled =
     recovery?.runId === runId && recovery.resetAt === resetAt && recovery.autoResume;
@@ -170,6 +196,12 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   const snoozed =
     limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil }) && !resetPassed;
+  async function resumeAnyway() {
+    if (!onResumeNow) return;
+    setPendingAction("resumeNow");
+    await onResumeNow();
+    setPendingAction(null);
+  }
   async function toggle(action: "resume" | "snooze") {
     if (resetAt === null) return;
     if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {
@@ -204,26 +236,39 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
   // Inline errors would widen the actions column and crush the title.
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
-        {pendingAction === "resume"
-          ? gt`Saving...`
-          : scheduled
-            ? gt`Cancel auto-resume`
-            : resetPassed
-              ? gt`Resume now`
-              : gt`Resume at reset`}
-      </InlineButton>
-      <InlineButton
-        touchTarget="padded"
-        disabled={pending || (!snoozed && resetPassed)}
-        onClick={() => void toggle("snooze")}
-      >
-        {pendingAction === "snooze"
-          ? gt`Saving...`
-          : snoozed
-            ? gt`Wake now`
-            : gt`Snooze until reset`}
-      </InlineButton>
+      {showResumeAnyway ? (
+        <InlineButton touchTarget="padded" disabled={pending} onClick={() => void resumeAnyway()}>
+          {pendingAction === "resumeNow" || isResumingNow ? gt`Resuming...` : gt`Resume anyway`}
+        </InlineButton>
+      ) : null}
+      {canSchedule ? (
+        <>
+          <InlineButton
+            touchTarget="padded"
+            disabled={pending}
+            onClick={() => void toggle("resume")}
+          >
+            {pendingAction === "resume"
+              ? gt`Saving...`
+              : scheduled
+                ? gt`Cancel auto-resume`
+                : resetPassed
+                  ? gt`Resume now`
+                  : gt`Resume at reset`}
+          </InlineButton>
+          <InlineButton
+            touchTarget="padded"
+            disabled={pending || (!snoozed && resetPassed)}
+            onClick={() => void toggle("snooze")}
+          >
+            {pendingAction === "snooze"
+              ? gt`Saving...`
+              : snoozed
+                ? gt`Wake now`
+                : gt`Snooze until reset`}
+          </InlineButton>
+        </>
+      ) : null}
     </span>
   );
 }

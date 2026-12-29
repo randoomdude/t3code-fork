@@ -219,6 +219,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { UniversalGoalCard } from "./UniversalGoalCard.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -1307,11 +1308,22 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
         {shell ? <ThreadHandoffCard thread={shell} /> : null}
+        {shell?.universalGoal ? (
+          <UniversalGoalCard
+            key={shell.id}
+            goal={shell.universalGoal}
+            threadId={shell.id}
+            environmentId={environmentId}
+            canOperate={canOperate}
+          />
+        ) : null}
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}
             thread={shell}
             environmentId={environmentId}
+            canResumeNow={canOperate && runControls.canResume}
+            onResumeNow={stableResume}
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
@@ -1362,9 +1374,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       hideAccessory,
       missingWorkspace,
       openThreadReview,
+      runControls.canResume,
       runControls.queuedCount,
       shell,
       sideChatsShown,
+      stableResume,
       threadRef,
       toggleAgentsInspector,
     ],

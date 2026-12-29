@@ -198,6 +198,15 @@ export function buildComposerSlashCommandItems(
 
   // Only the model picker and /secret work inside a message.
   if (!input.atMessageStart) return items;
+  if ("t3goal".includes(query)) {
+    items.push({
+      id: "cmd:t3goal",
+      type: "slash-command",
+      command: "t3goal",
+      label: "/t3goal",
+      description: resolve(msg("Start or manage a quota-aware Universal Goal")),
+    });
+  }
   if (input.offersSideChat) {
     for (const [command, description] of [
       ["side", resolve(msg("Ask a side question in a new side chat"))],

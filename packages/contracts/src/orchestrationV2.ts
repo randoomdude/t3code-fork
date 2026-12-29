@@ -528,6 +528,7 @@ export const UniversalGoalStrategy = Schema.Literals([
   "aggressive",
   "maximum",
 ]);
+export type UniversalGoalStrategy = typeof UniversalGoalStrategy.Type;
 export const UniversalGoal = Schema.Struct({
   revision: CommandId,
   objective: TrimmedNonEmptyString,
@@ -537,11 +538,13 @@ export const UniversalGoal = Schema.Struct({
   reason: Schema.String,
   progress: Schema.String,
   next: Schema.String,
-  deadline: Schema.Number,
+  deadline: Schema.NullOr(Schema.Number),
   turns: NonNegativeInt,
+  maxTurns: Schema.optional(PositiveInt),
   stalls: NonNegativeInt,
   pendingRun: Schema.NullOr(RunId),
   models: Schema.Array(Schema.String),
+  lastModel: Schema.optional(Schema.NullOr(ModelSelection)),
   allowCredits: Schema.Boolean,
   sessionReserve: Schema.NullOr(Schema.Number),
   weeklyReserve: Schema.NullOr(Schema.Number),

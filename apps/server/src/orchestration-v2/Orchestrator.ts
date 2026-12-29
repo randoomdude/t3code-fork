@@ -9161,7 +9161,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !goal ||
         goal.status !== "active" ||
         goal.pendingRun !== null ||
-        goal.deadline <= ms ||
+        (goal.deadline !== null && goal.deadline <= ms) ||
         goal.revision !== command.universalGoalStep.expected ||
         shell.latestRunId !== command.universalGoalStep.latest ||
         !goalIdle(shell, ms)
@@ -9191,6 +9191,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             revision: command.commandId,
             pendingRun: nextId,
             turns: goal.turns + 1,
+            lastModel: command.modelSelection ?? projection.thread.modelSelection,
             reason: "Working",
           },
         },

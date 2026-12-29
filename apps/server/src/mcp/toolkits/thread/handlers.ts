@@ -594,4 +594,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       return { sequence: result.sequence };
     }),
   ),
+  t3_universal_goal: McpToolAccess.either(
+    (input) => input.action === "get",
+    McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const {
+          projection: { thread },
+        } = yield* readThread(input.threadId);
+        return {
+          threadId: thread.id,
+          universalGoal: thread.universalGoal ?? null,
+        };
+      }),
+    ),
+    writesThread((input) =>
+      Effect.gen(function* () {
+        const universalGoalControl = yield* required(input.control, "control");
+        return yield* dispatch(input.threadId, (common) => ({
+          ...common,
+          type: "thread.metadata.update",
+          universalGoalControl,
+        }));
+      }),
+    ),
+  ),
 });

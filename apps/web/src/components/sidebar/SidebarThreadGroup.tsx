@@ -11,6 +11,7 @@ import {
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { hasActiveThreadGoal } from "@t3tools/client-runtime/state/universal-goal";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -121,7 +122,7 @@ function resolveHeadingStatus(
     const rank =
       status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
     if (rank !== undefined && (best === null || rank < best.rank)) {
-      best = { status, unread, goal: thread.goal?.status === "active", rank };
+      best = { status, unread, goal: hasActiveThreadGoal(thread), rank };
     }
   }
   return best;

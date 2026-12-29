@@ -842,7 +842,9 @@ export const make = Effect.gen(function* () {
       for (const run of runs) {
         const goal = projection.thread.universalGoal;
         if (goal?.status === "active" && goal.pendingRun === run.id) {
+          const expired = goal.deadline !== null && goal.deadline <= DateTime.toEpochMillis(now);
           const resume =
+            !expired &&
             continueAfterRestart &&
             run.status === "running" &&
             goal.stalls < 1 &&
@@ -866,9 +868,11 @@ export const make = Effect.gen(function* () {
                 revision: commandId,
                 stalls: goal.stalls + 1,
                 status: resume ? "active" : "paused",
-                reason: resume
-                  ? "Checking interrupted work"
-                  : "Interrupted during restart. Review before resuming.",
+                reason: expired
+                  ? "Deadline reached"
+                  : resume
+                    ? "Checking interrupted work"
+                    : "Interrupted during restart. Review before resuming.",
               },
             },
           });

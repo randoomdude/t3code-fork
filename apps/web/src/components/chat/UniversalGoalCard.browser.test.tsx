@@ -5,7 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { UniversalGoalCard } from "./UniversalGoalCard";
 
-it("edits the objective, usage strategy and lifecycle without sending a model prompt", async () => {
+it("edits the objective, models, deadline, credits, strategy and lifecycle without sending a model prompt", async () => {
   const actions: string[] = [];
   await using screen = await render(
     <UniversalGoalCard
@@ -26,22 +26,33 @@ it("edits the objective, usage strategy and lifecycle without sending a model pr
         allowCredits: false,
         weeklyReserve: null,
         sessionReserve: null,
-        cooldowns: {},
+        cooldowns: { codex: 4102444800000 },
       }}
       change={async (action) => {
         actions.push(action);
+        return null;
       }}
     />,
     { router: false },
   );
   const el = screen.container;
-  await userEvent.click(el.querySelector("summary")!);
-  expect(el.querySelector("details")?.open).toBe(true);
-  const buttons = el.querySelectorAll("button");
-  await userEvent.click(buttons[0]!);
-  await userEvent.selectOptions(el.querySelector("select")!, "aggressive");
-  await userEvent.fill(el.querySelector("textarea")!, "Verify build");
-  await userEvent.click(buttons[2]!);
-  await userEvent.click(buttons[1]!);
-  expect(actions).toEqual(["pause", "strategy aggressive", "edit Verify build", "cancel"]);
+  await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+  await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+  await userEvent.click(screen.getByRole("button", { name: "Configure goal" }));
+  await userEvent.fill(screen.getByRole("textbox", { name: "Objective" }), "Verify build");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }).first());
+  await userEvent.click(screen.getByRole("button", { name: "astra" }));
+  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await userEvent.click(screen.getByRole("switch"));
+  await userEvent.click(screen.getByRole("button", { name: "Cancel goal" }));
+  expect(actions).toEqual([
+    "retry",
+    "pause",
+    "edit Verify build",
+    "models astra",
+    "until none",
+    "credits on",
+    "cancel",
+  ]);
+  expect(el.textContent).toContain("1/40");
 });

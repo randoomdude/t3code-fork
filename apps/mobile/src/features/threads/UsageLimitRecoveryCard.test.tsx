@@ -85,4 +85,95 @@ describe("UsageLimitRecoveryCard", () => {
       actions,
     );
   });
+
+  it("hides usage-limit recovery only while a Universal Goal is active", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const base = failedThread(new Date(DAY_MS).toISOString(), CHATGPT_USAGE_LIMIT_CODE);
+    const goal = {
+      revision: "rev-1",
+      objective: "Finish",
+      criteria: "",
+      strategy: "balanced",
+      status: "paused",
+      reason: "Paused",
+      progress: "",
+      next: "",
+      deadline: null,
+      turns: 1,
+      stalls: 0,
+      pendingRun: null,
+      models: ["current"],
+      allowCredits: false,
+      weeklyReserve: null,
+      sessionReserve: null,
+      cooldowns: {},
+    };
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={{ ...base, universalGoal: goal } as unknown as EnvironmentThreadShell}
+          environmentId={"env-1" as EnvironmentId}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("ChatGPT usage limit reached");
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={
+            {
+              ...base,
+              universalGoal: { ...goal, status: "active" },
+            } as unknown as EnvironmentThreadShell
+          }
+          environmentId={"env-1" as EnvironmentId}
+        />,
+      ),
+    );
+    expect(container.textContent).toBe("");
+  });
+
+  it("shows Resume anyway when switching accounts before reset or without a reset time", async () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    const onResumeNow = vi.fn(async () => {});
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={failedThread(new Date(DAY_MS).toISOString())}
+          environmentId={"env-1" as EnvironmentId}
+          canResumeNow
+          onResumeNow={onResumeNow}
+        />,
+      ),
+    );
+    const buttons = [...container.querySelectorAll("button")];
+    const resumeAnyway = buttons.find((button) => button.textContent === "Resume anyway");
+    expect(resumeAnyway).toBeDefined();
+    await act(async () => {
+      resumeAnyway!.click();
+    });
+    expect(onResumeNow).toHaveBeenCalledTimes(1);
+
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard
+          thread={failedThread(null)}
+          environmentId={"env-1" as EnvironmentId}
+          canResumeNow
+          onResumeNow={onResumeNow}
+        />,
+      ),
+    );
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Resume anyway",
+    ]);
+  });
 });

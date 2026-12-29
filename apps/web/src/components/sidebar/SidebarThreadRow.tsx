@@ -105,6 +105,7 @@ import {
   UserAlertFilledIcon,
   UserFilledIcon,
 } from "../Icons";
+import { hasActiveThreadGoal } from "@t3tools/client-runtime/state/universal-goal";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -840,7 +841,7 @@ export function resolveSidebarThreadStatus(
         }
       : resolveThreadStatusPresentation(gt, {
           status,
-          goal: thread.goal?.status === "active",
+          goal: hasActiveThreadGoal(thread),
           woke: isWoke,
           unread: isUnread,
         });

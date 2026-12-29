@@ -26,7 +26,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { advanceGoal } from "./UniversalGoalWorker.ts";
-import { goalControl, checkpoint, chooseGoalModel } from "./universalGoal.ts";
+import { goalControl, goalPool, checkpoint, chooseGoalModel } from "./universalGoal.ts";
 import type { ServerProvider } from "@t3tools/contracts/server";
 const nowMs = Date.parse("2026-12-29T12:00:00Z");
 const hour = 3600000;
@@ -90,7 +90,7 @@ it("uses only the configured free and healthy local models while subscriptions a
     { ...local, usageLimits: undefined },
   ];
   assert.equal(chooseGoalModel(initial, current, models, nowMs, ready)?.instanceId, "opencode");
-  const limited = { ...initial, cooldowns: { opencode: nowMs + hour } };
+  const limited = { ...initial, cooldowns: { "opencode:free": nowMs + hour } };
   assert.isUndefined(chooseGoalModel(limited, current, models, nowMs, ready));
   assert.equal(
     chooseGoalModel(limited, current, models, nowMs, { ...ready, qwen: true })?.instanceId,
@@ -103,6 +103,150 @@ it("halts on blockers, missing progress and completion", () => {
   assert.equal(checkpoint(step, "T3_BLOCKED: sign in").status, "paused");
   assert.equal(checkpoint(checkpoint(step, "no result"), "no result").status, "paused");
   assert.equal(checkpoint(step, "T3_DONE: ran tests").status, "complete");
+  assert.equal(
+    checkpoint(initial, "All done.\n**T3_MORE: refactored parser**\n```").progress,
+    "refactored parser",
+  );
+  assert.equal(checkpoint(step, "> `T3_DONE: all tests green`").status, "complete");
+});
+
+it("defaults to no deadline, parses startup flags and relative deadlines, and fixes pace math", () => {
+  assert.isNull(initial.deadline);
+  assert.equal(initial.maxTurns, 40);
+  const flagged = goalControl(
+    null,
+    "--auto --strategy conservative --until +4h --credits --max-turns 60 Ship it",
+    CommandId.make("flagged"),
+    nowMs,
+  );
+  if (!flagged || typeof flagged === "string") throw new Error("expected goal");
+  assert.equal(flagged.strategy, "conservative");
+  assert.equal(flagged.deadline, nowMs + 4 * hour);
+  assert.equal(flagged.allowCredits, true);
+  assert.equal(flagged.maxTurns, 60);
+  assert.equal(flagged.objective, "Ship it");
+  const cleared = goalControl(flagged, "until none", CommandId.make("clear"), nowMs);
+  if (!cleared || typeof cleared === "string") throw new Error("expected cleared goal");
+  assert.isNull(cleared.deadline);
+
+  // Day-1 fresh account (0% used, missing resetsAt) must stay eligible in economy and conservative.
+  const freshCodex: ServerProvider = {
+    ...astra,
+    usageLimits: {
+      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+      windows: [
+        {
+          id: "primary",
+          kind: "session",
+          label: "5h",
+          usedPercent: 0,
+          windowDurationMins: 300,
+        },
+        {
+          id: "secondary",
+          kind: "weekly",
+          label: "week",
+          usedPercent: 0,
+          windowDurationMins: 10080,
+        },
+      ],
+    },
+  };
+  for (const strategy of ["economy", "conservative"] as const) {
+    const goal = { ...initial, strategy, models: ["codex/gpt-6.3-astra"] };
+    assert.equal(chooseGoalModel(goal, current, [freshCodex], nowMs, ready)?.instanceId, "codex");
+  }
+
+  // overageAllowed alone at 15% used must NOT block when credits are off; 100% used still blocks.
+  const overageProvider: ServerProvider = {
+    ...astra,
+    usageLimits: {
+      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+      windows: [
+        {
+          id: "primary",
+          kind: "session",
+          label: "5h",
+          usedPercent: 15,
+          overageAllowed: true,
+          resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + hour)),
+        },
+        {
+          id: "secondary",
+          kind: "weekly",
+          label: "week",
+          usedPercent: 15,
+          overageAllowed: true,
+          resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 48 * hour)),
+        },
+      ],
+    },
+  };
+  assert.equal(
+    chooseGoalModel(
+      { ...initial, models: ["codex/gpt-6.3-astra"], allowCredits: false },
+      current,
+      [overageProvider],
+      nowMs,
+      ready,
+    )?.instanceId,
+    "codex",
+  );
+  const exhaustedOverage: ServerProvider = {
+    ...overageProvider,
+    usageLimits: {
+      ...overageProvider.usageLimits!,
+      windows: overageProvider.usageLimits!.windows.map((w) =>
+        w.kind === "session" ? { ...w, usedPercent: 100 } : w,
+      ),
+    },
+  };
+  assert.isUndefined(
+    chooseGoalModel(
+      { ...initial, models: ["codex/gpt-6.3-astra"], allowCredits: false },
+      current,
+      [exhaustedOverage],
+      nowMs,
+      ready,
+    ),
+  );
+
+  // Cooldown pools stay isolated across gemini, antigravity:3p, opencode:free, and local:*.
+  assert.equal(
+    goalPool({ instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-4-neon" }),
+    "gemini",
+  );
+  assert.equal(
+    goalPool({ instanceId: ProviderInstanceId.make("antigravity"), model: "claude-sonnet-5-5" }),
+    "antigravity:3p",
+  );
+  assert.equal(
+    goalPool({
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "opencode/deepseek-v4.1-flash-free",
+    }),
+    "opencode:free",
+  );
+  assert.equal(
+    goalPool({
+      instanceId: ProviderInstanceId.make("opencode_qwen55"),
+      model: "qwenlocal/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002",
+    }),
+    "local:opencode_qwen55",
+  );
+
+  // retry clears active cooldowns and reactivates a paused goal.
+  const cooled = {
+    ...flagged,
+    status: "paused" as const,
+    stalls: 2,
+    cooldowns: { codex: nowMs + hour },
+  };
+  const retried = goalControl(cooled, "retry", CommandId.make("retry"), nowMs);
+  if (!retried || typeof retried === "string") throw new Error("expected retried goal");
+  assert.equal(retried.status, "active");
+  assert.equal(retried.stalls, 0);
+  assert.deepEqual(retried.cooldowns, {});
 });
 
 it.effect("continues a successful turn, persists checkpoints and stops after completion", () =>

@@ -6501,6 +6501,8 @@
   "2340ea100bf80a50": "Turn stopped; the agent process kept running",
   "411fb2e2b165a38c": [["count", "plural", { "=0": "It is shared with other working threads. Stop those to free it.", "one": ["It is shared with ", ["count"], " working thread. Stop that thread to free it."], "other": ["It is shared with ", ["count"], " working threads. Stop those to free it."] }]],
   "4ae5ac137a95b084": "Could not update goal",
+  "99c61c81b54b91ef": "Universal goal / ",
+  "2c4067a0d8b9c5c0": "Cancel goal",
   "8464aaadfb90bbfd": "Stop background work",
   "21e816caa15266ba": "Snoozed",
   "c92b6506debbe40f": ["Snoozed, ", ["time"], " left"],

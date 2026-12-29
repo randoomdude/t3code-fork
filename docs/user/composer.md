@@ -178,6 +178,32 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
+## Universal Goals in this fork
+
+Send `/t3goal Verify all items in ROADMAP.md and run the tests` to start a server-managed goal on the current model. If you need a new worktree, finish creating it before starting the goal. Give it a finish line and say which actions are in scope. The server must stay running to start turns. Quitting the client works only if its server stays up.
+
+Use `/t3goal --auto Verify the release checklist` to allow this fork's Astra, Gemini Orchestrator Neon and Carbon, DeepSeek Flash Free and local Qwen4 routes. This can send project context to different providers. Automatic routing uses the configured default instances and never rotates between logins. The selected model changes in the thread when work moves. Use the existing model picker with `models current` for a manual choice.
+
+Open **Universal goal** above the composer to check progress. These commands also work from the composer, including on mobile.
+
+| Command                                          | Effect                                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/t3goal pause` or `/t3goal resume`              | Pause or resume follow-ups. Use Stop to interrupt a running turn.                                                                                                 |
+| `/t3goal edit Run the remaining parser tests`    | Replace the objective and reset its checkpoint.                                                                                                                   |
+| `/t3goal criteria All parser tests pass`         | Specify the evidence required for completion.                                                                                                                     |
+| `/t3goal strategy conservative`                  | Choose economy, conservative, balanced (default), aggressive or maximum.                                                                                          |
+| `/t3goal models astra neon carbon deepseek qwen` | Set the allowed list. Use any subset, or `current` for the thread's selection.                                                                                    |
+| `/t3goal reserve 10 35`                          | Keep 10% weekly and 35% session allowance. Use `reserve default` to return to the preset.                                                                         |
+| `/t3goal until 2027-01-01T08:00:00-07:00`        | Set a future deadline with a time zone. Default is eight hours after starting.                                                                                    |
+| `/t3goal credits on` or `/t3goal credits off`    | Permit or exclude routes with known overages or this fork's Gemini credit retry. Off by default, even on maximum. This does not change provider billing settings. |
+| `/t3goal cancel`                                 | Remove the goal. It leaves existing work and any running turn intact.                                                                                             |
+
+The scheduler ranks eligible models using weekly and session allowance remaining relative to time left, with extra weight for expiring weekly surplus. It favors staying on the same model when scores are close. Economy and conservative favor free capacity and avoid spending too far ahead of weekly pace. Preset weekly reserves are 25, 15, 5, 2 and 0 percent respectively. Session reserves are 65, 45, 25, 10 and 0 percent when the current window extends beyond the deadline. An explicit reserve applies even before an earlier reset. These checks happen between turns. One long turn or other concurrent work may cross a reserve or finish after the deadline.
+
+If no model qualifies, T3 waits without prompting a model. Metered routes need fresh session and weekly readings with future reset times. Missing data and readings over 15 minutes old block those routes. Both Gemini choices share one cooldown. If the local credit-retry marker is present, the scheduler excludes Antigravity unless the goal permits credits. DeepSeek uses the exact free model ID. Qwen4 requires the configured local OpenCode instance and a successful health check on loopback port 8888. T3 does not launch that server.
+
+T3 asks for a short progress report and next step after each milestone. Completion is based on the model's report. Review its evidence. The scheduler waits during questions, approvals and background work, and pauses on a blocker, two consecutive missing or repeated checkpoints, an active native goal, a stop, or the 40-turn cap. It reopens active goals after a server restart. Resuming interrupted work also depends on **Continue threads after restarts** and T3's safety checks. A deadline stops further dispatches. Set a new deadline before resuming an expired goal.
+
 ## Goals
 
 With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.

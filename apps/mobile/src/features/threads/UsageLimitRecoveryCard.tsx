@@ -63,6 +63,8 @@ export function UsageLimitRecoveryCard({
   const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  if (thread.universalGoal)
+    return <UniversalGoalSummary thread={thread} environmentId={environmentId} />;
   const code = thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
@@ -237,6 +239,63 @@ export function UsageLimitRecoveryCard({
             {error}
           </Text>
         ) : null}
+      </View>
+    </View>
+  );
+}
+
+function UniversalGoalSummary({
+  thread,
+  environmentId,
+}: {
+  thread: EnvironmentThreadShell;
+  environmentId: EnvironmentId;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const update = useAtomCommand(threadEnvironment.updateMetadata);
+  const gt = useGT();
+  const goal = thread.universalGoal!;
+  const active = goal.status === "active";
+  const strategies = ["economy", "conservative", "balanced", "aggressive", "maximum"];
+  const next = strategies[(strategies.indexOf(goal.strategy) + 1) % strategies.length]!;
+  async function change(universalGoalControl: string) {
+    setPending(true);
+    setError("");
+    const result = await update({
+      environmentId,
+      input: { threadId: thread.id, universalGoalControl },
+    });
+    setPending(false);
+    if (result._tag === "Failure") setError(gt`Could not update goal`);
+  }
+  return (
+    <View className="p-2">
+      <Text numberOfLines={3} className="text-foreground">
+        {error ||
+          gt`Universal goal / ` +
+            goal.status +
+            " / " +
+            goal.reason +
+            " / " +
+            goal.objective.slice(0, 100)}
+      </Text>
+      <View className="flex-row gap-4">
+        <RecoveryAction
+          disabled={pending}
+          label={active ? gt`Pause` : gt`Resume`}
+          onPress={() => void change(active ? "pause" : "resume")}
+        />
+        <RecoveryAction
+          disabled={pending}
+          label={goal.strategy + " >"}
+          onPress={() => void change("strategy " + next)}
+        />
+        <RecoveryAction
+          disabled={pending}
+          label={gt`Cancel goal`}
+          onPress={() => void change("cancel")}
+        />
       </View>
     </View>
   );

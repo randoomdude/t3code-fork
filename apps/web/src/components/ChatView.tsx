@@ -49,6 +49,7 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
+import { UniversalGoalCard } from "./chat/UniversalGoalCard";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -3980,6 +3981,7 @@ export default function ChatView(props: ChatViewProps) {
   const timelineFooter =
     !mergeBackPending &&
     !hasThreadNow &&
+    !activeThreadShell?.universalGoal &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
@@ -3993,6 +3995,19 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
+        {activeThreadShell?.universalGoal && (
+          <UniversalGoalCard
+            key={routeThreadKey}
+            goal={activeThreadShell.universalGoal}
+            change={async (universalGoalControl) => {
+              const result = await updateThreadMetadata({
+                environmentId,
+                input: { threadId: activeThreadShell.id, universalGoalControl },
+              });
+              if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            }}
+          />
+        )}
         <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (

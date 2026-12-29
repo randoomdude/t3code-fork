@@ -41,6 +41,7 @@ export function UsageLimitRecoveryCard(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
 }) {
+  if (props.thread.universalGoal) return <UniversalGoalSummary {...props} />;
   if (props.thread.runtime?.status !== "failed" || !props.thread.latestRun?.runId) return null;
   return <UsageLimitRecoveryCardContent {...props} />;
 }
@@ -255,6 +256,63 @@ function UsageLimitRecoveryCardContent(props: {
             {error}
           </Text>
         ) : null}
+      </View>
+    </View>
+  );
+}
+
+function UniversalGoalSummary({
+  thread,
+  environmentId,
+}: {
+  thread: EnvironmentThreadShell;
+  environmentId: EnvironmentId;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const theme = useTheme();
+  const m = useMessages();
+  const goal = thread.universalGoal!;
+  const active = goal.status === "active";
+  const strategies = ["economy", "conservative", "balanced", "aggressive", "maximum"];
+  const next = strategies[(strategies.indexOf(goal.strategy) + 1) % strategies.length]!;
+  async function change(universalGoalControl: string) {
+    setPending(true);
+    setError("");
+    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+      environmentId,
+      input: { threadId: thread.id, universalGoalControl },
+    });
+    setPending(false);
+    if (result._tag === "Failure") setError(m(msg("Could not update goal")));
+  }
+  return (
+    <View layout={{ padding: 8, gap: 4 }}>
+      <Text fontSize={14} color={theme.foreground}>
+        {error ||
+          m(msg("Universal goal / ")) +
+            goal.status +
+            " / " +
+            goal.reason +
+            " / " +
+            goal.objective.slice(0, 100)}
+      </Text>
+      <View layout={{ flexDirection: "row", gap: 12 }}>
+        <RecoveryAction
+          disabled={pending}
+          label={active ? m(msg("Pause")) : m(msg("Resume"))}
+          onPress={() => void change(active ? "pause" : "resume")}
+        />
+        <RecoveryAction
+          disabled={pending}
+          label={goal.strategy + " >"}
+          onPress={() => void change("strategy " + next)}
+        />
+        <RecoveryAction
+          disabled={pending}
+          label={m(msg("Cancel goal"))}
+          onPress={() => void change("cancel")}
+        />
       </View>
     </View>
   );

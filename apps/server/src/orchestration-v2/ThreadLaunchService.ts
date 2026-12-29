@@ -1,3 +1,4 @@
+import { isUniversalGoalCommand } from "@t3tools/shared/composerTrigger";
 import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -1777,8 +1778,18 @@ const make = Effect.gen(function* () {
       const threadId =
         claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
           .threadId ?? candidateThreadId;
+      // A goal is durable metadata. Only its scheduler may start the first model turn.
+      const goalControl =
+        input.createdBy === "user" &&
+        initialMessage !== undefined &&
+        !initialMessage.senderThreadId &&
+        isUniversalGoalCommand(initialMessage.text);
       const claimIncludesMessage = claimed.storedEvents.some(
-        (stored) => stored.event.type === "run.created",
+        (stored) =>
+          stored.event.type === "run.created" ||
+          (goalControl &&
+            stored.event.type === "thread.metadata-updated" &&
+            stored.event.payload.universalGoal?.revision === input.commandId),
       );
       // Only a fresh claim carrying the message owns this attempt's attachment copies.
       const verificationError = mapError(
@@ -1835,7 +1846,7 @@ const make = Effect.gen(function* () {
           (stored) => stored.event.type === "run.created",
         );
         runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-        if (runId === null) {
+        if (runId === null && !goalControl) {
           return yield* mapError(
             input,
             "dispatch-message",

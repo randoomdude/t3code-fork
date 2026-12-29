@@ -48,6 +48,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import { goalControl } from "./universalGoal.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
@@ -152,6 +153,38 @@ const createRun = Effect.fn(function* (
   });
   return runId;
 });
+
+it.effect.each(["startup", "shutdown"] as const)(
+  "%s returns interrupted universal goals to quota selection exactly once",
+  (trigger) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const goal = goalControl(
+        null,
+        "Verify tests",
+        CommandId.make("goal:control"),
+        DateTime.toEpochMillis(yield* DateTime.now),
+      );
+      if (!goal || typeof goal === "string") throw new Error("Bad test goal");
+      const runId = RunId.make("run:goal");
+      const threadId = yield* createThread("universal-goal", {
+        universalGoal: { ...goal, pendingRun: runId, progress: "test written" },
+      });
+      yield* createRun(threadId, "running", {
+        id: runId,
+        userMessageId: MessageId.make("t3goal:1"),
+      });
+      yield* recovery.reconcile(trigger);
+      yield* recovery.reconcile("startup");
+      const restored = (yield* projections.getThread(threadId)).universalGoal;
+      assert.equal(restored?.progress, "test written");
+      assert.equal(restored?.status, "active");
+      assert.equal(restored?.stalls, 1);
+      assert.isNull(restored?.pendingRun);
+      assert.deepEqual(yield* projections.activeUniversalGoalIds(), [threadId]);
+    }).pipe(Effect.provide(layerRecoveryTest)),
+);
 
 it.effect.each(["startup", "shutdown"] as const)(
   "%s cancels queued buffered wakes and holds durable messages",

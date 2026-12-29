@@ -55,6 +55,7 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
+import { UniversalGoalCard } from "./chat/UniversalGoalCard";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
@@ -210,6 +211,7 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -3173,6 +3175,21 @@ export default function ChatView(props: ChatViewProps) {
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
   const armFreshSessionStable = useStableCallback(() => armFreshSession(routeThreadKey));
+  const changeUniversalGoal = async (universalGoalControl: string): Promise<string | null> => {
+    if (!activeThreadShell) return gt`Could not update this goal.`;
+    const result = await updateThreadMetadata({
+      environmentId,
+      input: { threadId: activeThreadShell.id, universalGoalControl },
+    });
+    if (result._tag === "Failure") {
+      return (
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+        gt`Could not update this goal.`
+      );
+    }
+    return null;
+  };
+  const changeUniversalGoalStable = useStableCallback(changeUniversalGoal);
   const handleRestoreThreadBranch = () => {
     if (!canWriteSourceControl) return;
     if (gitStatusQuery.data?.hasWorkingTreeChanges) {
@@ -3197,155 +3214,7 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
-  const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
-    limitRecoveryRun !== null && activeThreadShell !== null
-      ? {
-          runId: limitRecoveryRun.runId,
-          errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: limitRecoveryResetAt,
-          isRetry: limitRecoveryResetAt !== (activeThreadShell.runtime?.usageLimitResetAt ?? null),
-          stoppedAt:
-            limitRecoveryRun.completedAt ??
-            limitRecoveryRun.requestedAt ??
-            activeThreadShell.updatedAt,
-          settled: activeThreadShell.settledOverride === "settled",
-          requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
-          recovery: activeThreadShell.limitRecovery ?? null,
-          snoozedUntil: activeThreadShell.snoozedUntil,
-          timestampFormat,
-          onChange: async (limitRecovery) => {
-            const result = await updateThreadMetadata({
-              environmentId,
-              input: { threadId: activeThreadShell.id, limitRecovery },
-            });
-            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-          },
-        }
-      : null,
-    messages,
-  );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  const composerBannerItems = (() => {
-    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
-    const fallbackSelection = draftFallback?.selection;
-    const defaultSelection =
-      draftDefaultModelSelection ??
-      resolveProjectDefaultProviderModelSelection(
-        providerStatuses,
-        settings,
-        draftThread?.projectId ?? null,
-      );
-    const fallback =
-      !isServerThread &&
-      multipleModelSelections === null &&
-      !composerModelSelectionExplicit &&
-      draftFallback?.fallback &&
-      (!composerSelectedModelSelection ||
-        (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
-          composerSelectedModelSelection.model === fallbackSelection?.model))
-        ? draftFallback.fallback
-        : null;
-    const fallbackWindow = fallback
-      ? `${fallback.provider.instanceId}:${fallback.resetsAt ?? ""}`
-      : null;
-    const fallbackItems: ComposerBannerStackItem[] =
-      fallback &&
-      fallbackSelection &&
-      defaultSelection &&
-      fallbackWindow !== dismissedFallbackWindow
-        ? [
-            modelFallbackBannerItem(
-              {
-                fallbackModelName:
-                  providerStatuses
-                    .find((provider) => provider.instanceId === fallbackSelection.instanceId)
-                    ?.models.find((model) => model.slug === fallbackSelection.model)?.name ??
-                  fallbackSelection.model,
-                defaultProviderName: fallback.provider.displayName ?? fallback.provider.driver,
-                defaultModelName:
-                  fallback.provider.models.find((model) => model.slug === defaultSelection.model)
-                    ?.name ?? defaultSelection.model,
-                resetsAt: fallback.resetsAt,
-                timestampFormat,
-                onUseDefault: () =>
-                  onProviderModelSelectStable(defaultSelection.instanceId, defaultSelection.model),
-                onDismiss: () => setDismissedFallbackWindow(fallbackWindow),
-              },
-              messages,
-            ),
-          ]
-        : [];
-    const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
-    const extensionStatusBanner = extensionStatusBannerItem(
-      deriveProviderExtensionStatuses(serverProjection),
-    );
-    const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
-    const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
-    if (deepSeekAlert && dismissedDeepSeek !== `${composerDraftTargetKey}/${deepSeekAlert.key}`) {
-      usageLimitsItems.push({
-        id: "deepseek-free",
-        variant: deepSeekAlert.warning === "critical" ? "error" : "warning",
-        icon: <GaugeIcon />,
-        title: deepSeekAlert.title,
-        description: deepSeekAlert.detail,
-        onDismiss: () => dismissDeepSeek(`${composerDraftTargetKey}/${deepSeekAlert.key}`),
-      });
-    }
-    const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
-    // An approval's feedback goes to that approval; the armed session waits for the next message.
-    const freshSessionItems =
-      freshSessionPending && activePendingApproval === null
-        ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
-        : [];
-    const heldSendItems = composerSendHeld
-      ? [
-          heldComposerSendBannerItem(
-            { draftTarget: composerDraftTarget, onCancel: cancelHeldSendStable },
-            messages,
-          ),
-        ]
-      : [];
-    if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
-      return [
-        ...feedbackBannerItems,
-        ...fallbackItems,
-        ...limitRecoveryItems,
-        ...extensionStatusItems,
-        ...usageLimitsItems,
-        ...projectCloneItems,
-        ...freshSessionItems,
-        ...heldSendItems,
-        ...systemComposerBannerItems,
-        ...handoffItems,
-      ];
-    }
-    return [
-      ...feedbackBannerItems,
-      ...fallbackItems,
-      ...limitRecoveryItems,
-      ...extensionStatusItems,
-      ...usageLimitsItems,
-      ...projectCloneItems,
-      ...freshSessionItems,
-      ...heldSendItems,
-      ...systemComposerBannerItems,
-      ...handoffItems,
-      branchMismatchBannerItem(
-        {
-          mismatchKey: activeBranchMismatchKey,
-          mismatch: localCheckoutBranchMismatch,
-          restoreDisabled: !canWriteSourceControl || isRestoringThreadBranch,
-          restoring: isRestoringThreadBranch,
-          onRestore: handleRestoreThreadBranchStable,
-          onDismiss: () => {
-            dismissBranchMismatchForSession(activeBranchMismatchKey);
-            setBranchMismatchDismissTick((tick) => tick + 1);
-          },
-        },
-        messages,
-      ),
-    ];
-  })() as ComposerBannerStackItem[];
 
   if (
     terminalUiLaunchContext !== null &&
@@ -3785,6 +3654,157 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
+  const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
+    limitRecoveryRun !== null && activeThreadShell !== null
+      ? {
+          runId: limitRecoveryRun.runId,
+          errorCode: serverRuntime?.lastErrorCode ?? null,
+          resetAt: limitRecoveryResetAt,
+          isRetry: limitRecoveryResetAt !== (activeThreadShell.runtime?.usageLimitResetAt ?? null),
+          stoppedAt:
+            limitRecoveryRun.completedAt ??
+            limitRecoveryRun.requestedAt ??
+            activeThreadShell.updatedAt,
+          settled: activeThreadShell.settledOverride === "settled",
+          requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+          recovery: activeThreadShell.limitRecovery ?? null,
+          snoozedUntil: activeThreadShell.snoozedUntil,
+          timestampFormat,
+          canResumeNow: canResume && missingWorkspace === null && canOperateThread,
+          isResumingNow: isResuming,
+          onResumeNow: onComposerResumeStable,
+          onChange: async (limitRecovery) => {
+            const result = await updateThreadMetadata({
+              environmentId,
+              input: { threadId: activeThreadShell.id, limitRecovery },
+            });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+          },
+        }
+      : null,
+    messages,
+  );
+  const composerBannerItems = (() => {
+    const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
+    const fallbackSelection = draftFallback?.selection;
+    const defaultSelection =
+      draftDefaultModelSelection ??
+      resolveProjectDefaultProviderModelSelection(
+        providerStatuses,
+        settings,
+        draftThread?.projectId ?? null,
+      );
+    const fallback =
+      !isServerThread &&
+      multipleModelSelections === null &&
+      !composerModelSelectionExplicit &&
+      draftFallback?.fallback &&
+      (!composerSelectedModelSelection ||
+        (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
+          composerSelectedModelSelection.model === fallbackSelection?.model))
+        ? draftFallback.fallback
+        : null;
+    const fallbackWindow = fallback
+      ? `${fallback.provider.instanceId}:${fallback.resetsAt ?? ""}`
+      : null;
+    const fallbackItems: ComposerBannerStackItem[] =
+      fallback &&
+      fallbackSelection &&
+      defaultSelection &&
+      fallbackWindow !== dismissedFallbackWindow
+        ? [
+            modelFallbackBannerItem(
+              {
+                fallbackModelName:
+                  providerStatuses
+                    .find((provider) => provider.instanceId === fallbackSelection.instanceId)
+                    ?.models.find((model) => model.slug === fallbackSelection.model)?.name ??
+                  fallbackSelection.model,
+                defaultProviderName: fallback.provider.displayName ?? fallback.provider.driver,
+                defaultModelName:
+                  fallback.provider.models.find((model) => model.slug === defaultSelection.model)
+                    ?.name ?? defaultSelection.model,
+                resetsAt: fallback.resetsAt,
+                timestampFormat,
+                onUseDefault: () =>
+                  onProviderModelSelectStable(defaultSelection.instanceId, defaultSelection.model),
+                onDismiss: () => setDismissedFallbackWindow(fallbackWindow),
+              },
+              messages,
+            ),
+          ]
+        : [];
+    const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const extensionStatusBanner = extensionStatusBannerItem(
+      deriveProviderExtensionStatuses(serverProjection),
+    );
+    const extensionStatusItems = extensionStatusBanner === null ? [] : [extensionStatusBanner];
+    const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    if (deepSeekAlert && dismissedDeepSeek !== `${composerDraftTargetKey}/${deepSeekAlert.key}`) {
+      usageLimitsItems.push({
+        id: "deepseek-free",
+        variant: deepSeekAlert.warning === "critical" ? "error" : "warning",
+        icon: <GaugeIcon />,
+        title: deepSeekAlert.title,
+        description: deepSeekAlert.detail,
+        onDismiss: () => dismissDeepSeek(`${composerDraftTargetKey}/${deepSeekAlert.key}`),
+      });
+    }
+    const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
+    // An approval's feedback goes to that approval; the armed session waits for the next message.
+    const freshSessionItems =
+      freshSessionPending && activePendingApproval === null
+        ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
+        : [];
+    const heldSendItems = composerSendHeld
+      ? [
+          heldComposerSendBannerItem(
+            { draftTarget: composerDraftTarget, onCancel: cancelHeldSendStable },
+            messages,
+          ),
+        ]
+      : [];
+    if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
+      return [
+        ...feedbackBannerItems,
+        ...fallbackItems,
+        ...limitRecoveryItems,
+        ...extensionStatusItems,
+        ...usageLimitsItems,
+        ...projectCloneItems,
+        ...freshSessionItems,
+        ...heldSendItems,
+        ...systemComposerBannerItems,
+        ...handoffItems,
+      ];
+    }
+    return [
+      ...feedbackBannerItems,
+      ...fallbackItems,
+      ...limitRecoveryItems,
+      ...extensionStatusItems,
+      ...usageLimitsItems,
+      ...projectCloneItems,
+      ...freshSessionItems,
+      ...heldSendItems,
+      ...systemComposerBannerItems,
+      ...handoffItems,
+      branchMismatchBannerItem(
+        {
+          mismatchKey: activeBranchMismatchKey,
+          mismatch: localCheckoutBranchMismatch,
+          restoreDisabled: !canWriteSourceControl || isRestoringThreadBranch,
+          restoring: isRestoringThreadBranch,
+          onRestore: handleRestoreThreadBranchStable,
+          onDismiss: () => {
+            dismissBranchMismatchForSession(activeBranchMismatchKey);
+            setBranchMismatchDismissTick((tick) => tick + 1);
+          },
+        },
+        messages,
+      ),
+    ];
+  })() as ComposerBannerStackItem[];
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
   const readPromptHistoryStable = useStableCallback(readPromptHistory);
@@ -4007,6 +4027,7 @@ export default function ChatView(props: ChatViewProps) {
   const timelineFooter =
     !mergeBackPending &&
     !hasThreadNow &&
+    !activeThreadShell?.universalGoal &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
@@ -4020,6 +4041,13 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
+        {activeThreadShell?.universalGoal && (
+          <UniversalGoalCard
+            key={routeThreadKey}
+            goal={activeThreadShell.universalGoal}
+            change={changeUniversalGoalStable}
+          />
+        )}
         <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (

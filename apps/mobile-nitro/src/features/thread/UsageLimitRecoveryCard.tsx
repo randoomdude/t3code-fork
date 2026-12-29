@@ -40,7 +40,10 @@ const formatResetDate = (iso: string) =>
 export function UsageLimitRecoveryCard(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
+  readonly canResumeNow?: boolean;
+  readonly onResumeNow?: (() => void) | (() => Promise<void>);
 }) {
+  if (props.thread.universalGoal?.status === "active") return null;
   if (props.thread.runtime?.status !== "failed" || !props.thread.latestRun?.runId) return null;
   return <UsageLimitRecoveryCardContent {...props} />;
 }
@@ -48,10 +51,12 @@ export function UsageLimitRecoveryCard(props: {
 function UsageLimitRecoveryCardContent(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
+  readonly canResumeNow?: boolean;
+  readonly onResumeNow?: (() => void) | (() => Promise<void>);
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { thread, environmentId } = props;
+  const { thread, environmentId, canResumeNow, onResumeNow } = props;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -108,6 +113,18 @@ function UsageLimitRecoveryCardContent(props: {
   const snoozed =
     limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil: thread.snoozedUntil }) &&
     !resetPassed;
+  const showResumeAnyway =
+    thread.settledOverride !== "settled" &&
+    Boolean(canResumeNow && onResumeNow) &&
+    (!canSchedule || scheduled || !resetPassed);
+
+  async function resumeAnyway() {
+    if (!onResumeNow) return;
+    setPending(true);
+    setError(null);
+    await onResumeNow();
+    setPending(false);
+  }
 
   async function toggle(action: "resume" | "snooze") {
     if (!resetAt || !runId || !canSchedule) return;
@@ -214,7 +231,7 @@ function UsageLimitRecoveryCardContent(props: {
             {resetText}
           </Text>
         ) : null}
-        {chatGptLimit || canSchedule ? (
+        {chatGptLimit || canSchedule || showResumeAnyway ? (
           // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
           <View
             layout={{
@@ -227,6 +244,13 @@ function UsageLimitRecoveryCardContent(props: {
           >
             {chatGptLimit ? (
               <RecoveryAction label={action.label} disabled={actionPending} onPress={action.run} />
+            ) : null}
+            {showResumeAnyway ? (
+              <RecoveryAction
+                label={m(msg("Resume anyway"))}
+                disabled={pending}
+                onPress={() => void resumeAnyway()}
+              />
             ) : null}
             {canSchedule ? (
               <>

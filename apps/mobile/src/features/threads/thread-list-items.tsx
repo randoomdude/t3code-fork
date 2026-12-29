@@ -1,3 +1,4 @@
+import { hasActiveThreadGoal } from "@t3tools/client-runtime/state/universal-goal";
 import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
@@ -1637,7 +1638,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
   const syncing = !props.preview && liveSyncing;
   const statusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
+    goalActive: hasActiveThreadGoal(thread),
     // A completion read from rows that are still checking in can be old news.
     unread: isUnread && !syncing,
   });

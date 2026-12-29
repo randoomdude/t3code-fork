@@ -27,6 +27,7 @@ import {
 } from "../../state/entities";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
+import { UniversalGoalCard } from "./UniversalGoalCard";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
@@ -2119,10 +2120,21 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    {props.selectedThread.universalGoal ? (
+                      <UniversalGoalCard
+                        key={props.selectedThread.id}
+                        goal={props.selectedThread.universalGoal}
+                        threadId={props.selectedThread.id}
+                        environmentId={props.environmentId}
+                        canOperate={props.canOperateThread}
+                      />
+                    ) : null}
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      canResumeNow={props.canOperateThread && props.onResumeQueue !== null}
+                      onResumeNow={props.onResumeQueue}
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}

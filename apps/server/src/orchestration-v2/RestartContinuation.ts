@@ -146,7 +146,8 @@ export function restartContinuationRun(
         : latest,
     undefined,
   );
-  if (!run) return;
+  // Universal goals recheck their deadline, quota and model before another turn.
+  if (!run || run.userMessageId.startsWith("t3goal:")) return;
   const preparedContinuation =
     run.status === "starting" && run.restartContinuationOfRunId !== undefined;
   const settled = run.status === "completed" || run.status === "waiting";

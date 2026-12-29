@@ -15,6 +15,7 @@ import {
   OrchestrationV2ContextTransfer,
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
+  UniversalGoal,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpEnvironmentTarget,
@@ -290,6 +291,28 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const UniversalGoalTool = Tool.make("t3_universal_goal", {
+  ...commandTool,
+  description:
+    "Read or update a thread's server-managed Universal Goal. Omit `threadId` for this thread. `get` reads the current goal state. `control` applies a `/t3goal` control string (objective, `--auto ...`, `pause`, `resume`, `retry`, `strategy ...`, `models ...`, `reserve ...`, `until ...`, `criteria ...`, `credits on|off`, `max-turns ...`, `cancel`).",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    action: Schema.Literals(["get", "control"]),
+    control: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Union([
+    Schema.Struct({
+      threadId: ThreadId,
+      universalGoal: Schema.NullOr(UniversalGoal),
+    }),
+    OrchestrationV2DispatchCommandResult,
+  ]),
+})
+  .annotate(Tool.Title, "Manage a Universal Goal")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, true);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -300,4 +323,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  UniversalGoalTool,
 );

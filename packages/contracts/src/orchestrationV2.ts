@@ -521,6 +521,37 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
 });
 export type OrchestrationV2ProviderCapabilities = typeof OrchestrationV2ProviderCapabilities.Type;
 
+export const UniversalGoalStrategy = Schema.Literals([
+  "economy",
+  "conservative",
+  "balanced",
+  "aggressive",
+  "maximum",
+]);
+export type UniversalGoalStrategy = typeof UniversalGoalStrategy.Type;
+export const UniversalGoal = Schema.Struct({
+  revision: CommandId,
+  objective: TrimmedNonEmptyString,
+  criteria: Schema.String,
+  strategy: UniversalGoalStrategy,
+  status: Schema.Literals(["active", "paused", "complete"]),
+  reason: Schema.String,
+  progress: Schema.String,
+  next: Schema.String,
+  deadline: Schema.NullOr(Schema.Number),
+  turns: NonNegativeInt,
+  maxTurns: Schema.optional(PositiveInt),
+  stalls: NonNegativeInt,
+  pendingRun: Schema.NullOr(RunId),
+  models: Schema.Array(Schema.String),
+  lastModel: Schema.optional(Schema.NullOr(ModelSelection)),
+  allowCredits: Schema.Boolean,
+  sessionReserve: Schema.NullOr(Schema.Number),
+  weeklyReserve: Schema.NullOr(Schema.Number),
+  cooldowns: Schema.Record(Schema.String, Schema.Number),
+});
+export type UniversalGoal = typeof UniversalGoal.Type;
+
 export const OrchestrationV2LimitRecovery = Schema.Struct({
   requestId: Schema.optional(CommandId),
   runId: RunId,
@@ -661,6 +692,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  universalGoal: Schema.optional(Schema.NullOr(UniversalGoal)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2903,6 +2935,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  universalGoal: Schema.optional(Schema.NullOr(UniversalGoal)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3007,6 +3040,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   unsettledAt: OrchestrationV2ThreadShell.fields.unsettledAt,
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
+  universalGoal: OrchestrationV2ThreadShell.fields.universalGoal,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -3894,6 +3928,10 @@ export const OrchestrationV2Command = Schema.Union([
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, resumeRunId: RunId })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
+    universalGoalControl: Schema.optional(Schema.String),
+    universalGoalResult: Schema.optional(
+      Schema.Struct({ expected: CommandId, latest: Schema.NullOr(RunId), goal: UniversalGoal }),
+    ),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -4040,6 +4078,9 @@ export const OrchestrationV2Command = Schema.Union([
     manualContinuationOfRunId: Schema.optional(RunId),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
+    universalGoalStep: Schema.optional(
+      Schema.Struct({ expected: CommandId, latest: Schema.NullOr(RunId) }),
+    ),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     explicitQueue: Schema.optional(Schema.Literal(true)),

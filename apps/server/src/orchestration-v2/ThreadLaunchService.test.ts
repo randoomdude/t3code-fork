@@ -235,6 +235,25 @@ const preparationSettled = (threadId: ThreadId) =>
     return yield* threads.getThreadProjection(threadId);
   });
 
+it.live("the initial /t3goal is durable without launching an unbudgeted first turn", () =>
+  withGitRepo("launch-goal-", ({ repo }) => {
+    const fixture = makeLaunchFixture({ workspaceRoot: repo });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const input = launchInput({
+        command: "command:goal",
+        thread: "thread:goal",
+        message: "/t3goal --auto Finish tests",
+      });
+      const first = yield* launches.launch(input);
+      const again = yield* launches.launch(input);
+      assert.equal(first.projection.thread.universalGoal?.objective, "Finish tests");
+      assert.equal(again.projection.thread.universalGoal?.revision, input.commandId);
+      assert.lengthOf(again.projection.runs, 0);
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
 it.live("bounds concurrent first launches to one thread per command and replays idempotently", () =>
   withGitRepo("launch-concurrent-", ({ repo }) =>
     Effect.gen(function* () {

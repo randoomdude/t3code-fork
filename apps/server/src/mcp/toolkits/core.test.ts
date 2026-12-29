@@ -676,6 +676,24 @@ it.effect("a read-only client reads threads and is refused every write before it
     });
     expect(declaredFailure(configure)).toMatchObject({ code: "capability_denied" });
     expect(dispatched).toEqual([]);
+
+    const goalRead = yield* call("t3_universal_goal", {
+      action: "get",
+      threadId: otherThreadId,
+    });
+    expect(goalRead.isError).toBe(false);
+    expect(goalRead.structuredContent).toEqual({
+      threadId: otherThreadId,
+      universalGoal: null,
+    });
+
+    const goalWrite = yield* call("t3_universal_goal", {
+      action: "control",
+      threadId: otherThreadId,
+      control: "pause",
+    });
+    expect(declaredFailure(goalWrite)).toMatchObject({ code: "capability_denied" });
+    expect(dispatched).toEqual([]);
   }).pipe(
     Effect.provide(
       layerThreadServer({
@@ -689,6 +707,49 @@ it.effect("a read-only client reads threads and is refused every write before it
           dispatch: (command) =>
             Effect.sync(() => {
               dispatched.push(command.type);
+            }).pipe(Effect.andThen(real.dispatch(command))),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect("t3_universal_goal dispatches control commands and rejects missing control", () => {
+  const dispatched: Array<{ type: string; universalGoalControl?: string }> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    expect(server.tools.some(({ tool }) => tool.name === "t3_universal_goal")).toBe(true);
+    const call = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_universal_goal", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const missing = yield* call({ action: "control" });
+    expect(declaredFailure(missing)).toMatchObject({ code: "invalid_request" });
+    expect(dispatched).toEqual([]);
+
+    const started = yield* call({ action: "control", control: "Verify tests" });
+    expect(started.isError).toBe(false);
+    expect(dispatched).toEqual([
+      { type: "thread.metadata.update", universalGoalControl: "Verify tests" },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push({
+                type: command.type,
+                ...(command.type === "thread.metadata.update" &&
+                command.universalGoalControl !== undefined
+                  ? { universalGoalControl: command.universalGoalControl }
+                  : {}),
+              });
             }).pipe(Effect.andThen(real.dispatch(command))),
         }),
       }),

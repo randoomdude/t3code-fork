@@ -123,6 +123,7 @@ function makeFullThreadShell(
     unsettledAt: null,
     snoozedUntil: null,
     snoozedAt: null,
+    universalGoal: null,
     limitRecovery: null,
     pinnedAt: null,
     autoSettleDisabledAt: null,

@@ -130,6 +130,8 @@ const MCP_SERVER_REMOVE = tool(
   "mcp-server-remove",
 );
 
+const UNIVERSAL_GOAL_READ = tool(["Read", "Reading", "Read", "a Universal Goal"], "thread-read");
+
 const PULL_REQUEST_SEARCH = tool(
   ["Search", "Searching", "Searched", "pull requests"],
   "search-repo-prs",
@@ -423,6 +425,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_update: tool(["Update", "Updating", "Updated", "T3 thread metadata"], "thread-update"),
+  t3_universal_goal: tool(["Manage", "Managing", "Managed", "a Universal Goal"], "thread-update"),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -588,6 +591,12 @@ export function resolveT3McpToolDefinition(
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
   if (name === "t3_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  if (
+    name === "t3_universal_goal" &&
+    (fields?.action ?? asSummaryInput(fields?.args)?.action) === "get"
+  ) {
+    return UNIVERSAL_GOAL_READ;
+  }
   if (
     name === "t3_thread_configure" &&
     fields &&

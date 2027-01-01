@@ -68,7 +68,10 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestMessage } from "@t3tools/contracts/guestShare";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  isListedThreadLineage,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts/orchestrationV2";
 import { imageMimeType } from "@t3tools/shared/image";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -115,6 +118,7 @@ import { usePromptSuggestion } from "./usePromptSuggestion.ts";
 import { useCanMoveThreads } from "../../state/peerLinks.ts";
 import { useServerBrowserEnabled, useThreadServerBrowserTabCount } from "../../state/preview.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { goalReplacedExhaustedAccount } from "@t3tools/client-runtime/state/universal-goal";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
@@ -127,6 +131,7 @@ import { resumeThreadRun, stopThread, useThreadRunControls } from "../../state/t
 import { type PendingThreadMessage, threadPendingMessageAtom } from "../../state/threadOutbox.ts";
 import {
   composerSettingsAtom,
+  releaseSavedModelPick,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -219,6 +224,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { UniversalGoalCard } from "./UniversalGoalCard.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -505,6 +511,21 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef));
   const titleMenu = useThreadTitleMenu(environmentId, inspectorPreview ? null : shell);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const draftPick = useAtomValue(
+    composerSettingsAtom(threadRef),
+    (settings) => settings.modelSelection,
+  );
+  // Release a depleted draft account when the server has switched the goal.
+  useEffect(() => {
+    if (
+      !inspectorPreview &&
+      shell &&
+      draftPick &&
+      goalReplacedExhaustedAccount(draftPick, shell, () => providers, Date.now())
+    ) {
+      releaseSavedModelPick(threadRef, draftPick);
+    }
+  }, [draftPick, inspectorPreview, providers, shell, threadRef]);
   const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(threadRef));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const approval = requests?.approvals[0] ?? null;
@@ -1307,11 +1328,22 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
         {shell ? <ThreadHandoffCard thread={shell} /> : null}
+        {!inspectorPreview && shell?.universalGoal && isListedThreadLineage(shell.lineage) ? (
+          <UniversalGoalCard
+            key={shell.id}
+            goal={shell.universalGoal}
+            threadId={shell.id}
+            environmentId={environmentId}
+            canOperate={canOperate}
+          />
+        ) : null}
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}
             thread={shell}
             environmentId={environmentId}
+            canResumeNow={canOperate && runControls.canResume}
+            onResumeNow={stableResume}
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
@@ -1360,11 +1392,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       guestShare,
       hasSubagents,
       hideAccessory,
+      inspectorPreview,
       missingWorkspace,
       openThreadReview,
+      runControls.canResume,
       runControls.queuedCount,
       shell,
       sideChatsShown,
+      stableResume,
       threadRef,
       toggleAgentsInspector,
     ],

@@ -1,6 +1,9 @@
 import { parseMarkdownFileLink, SCRIPT_PUNCTUATION } from "./markdownLinks.ts";
 import { trimMessageText } from "./model.ts";
 
+/** These commands are consumed by T3 and have no provider-message echo. */
+export const isUniversalGoalCommand = (text: string) => /^\/t3goal(?:\s|$)/.test(text.trim());
+
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
 export type ComposerSlashCommand = "model" | "plan" | "default";
 

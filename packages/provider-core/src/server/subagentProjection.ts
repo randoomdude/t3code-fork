@@ -68,6 +68,7 @@ export function makeSubagentChildThread(input: {
     launchedFrom: _launchedFrom,
     handoff: _handoff,
     group: _group,
+    universalGoal: _universalGoal,
     ...inherited
   } = input.parentThread;
   return {

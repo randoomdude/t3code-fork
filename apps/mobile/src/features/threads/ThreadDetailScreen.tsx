@@ -27,6 +27,7 @@ import {
 } from "../../state/entities";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
+import { UniversalGoalCard } from "./UniversalGoalCard";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
@@ -74,6 +75,7 @@ import type {
 } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ProviderSession,
 } from "@t3tools/contracts/orchestrationV2";
@@ -2119,10 +2121,22 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    {isListedThreadLineage(props.selectedThread.lineage) &&
+                    props.selectedThread.universalGoal ? (
+                      <UniversalGoalCard
+                        key={props.selectedThread.id}
+                        goal={props.selectedThread.universalGoal}
+                        threadId={props.selectedThread.id}
+                        environmentId={props.environmentId}
+                        canOperate={props.canOperateThread}
+                      />
+                    ) : null}
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      canResumeNow={props.canOperateThread && props.onResumeQueue !== null}
+                      onResumeNow={props.onResumeQueue}
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}
@@ -2359,6 +2373,7 @@ function ThreadDetailBody(
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),
                             }
                           : {})}
+                        allowUniversalGoal={isListedThreadLineage(props.selectedThread.lineage)}
                         offersSideChat={props.offersSideChat && canRunThreadCommand}
                         serverConfig={props.serverConfig}
                         queueCount={props.selectedThreadQueueCount}

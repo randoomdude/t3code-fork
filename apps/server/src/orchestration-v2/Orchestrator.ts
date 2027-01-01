@@ -142,7 +142,7 @@ import { BACKGROUND_WORK_REFUSALS, userFacingDispatchErrorMessage } from "./User
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
-import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { isSlashCommand, isUniversalGoalCommand } from "@t3tools/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
   projectComposerContextForProvider,
@@ -305,6 +305,7 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { goalControl, goalIdle } from "./universalGoal.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -6427,12 +6428,72 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestResultAt, { milliseconds: 1 });
     }
+    if (
+      command.type === "thread.metadata.update" &&
+      (command.universalGoalControl !== undefined || command.universalGoalResult !== undefined) &&
+      !isListedThreadLineage(thread.lineage)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Universal Goals are only available in main threads.",
+      });
+    }
+    let universalGoal = thread.universalGoal;
+    if (command.type === "thread.metadata.update" && command.universalGoalControl !== undefined) {
+      const result = goalControl(
+        universalGoal,
+        command.universalGoalControl,
+        command.commandId,
+        DateTime.toEpochMillis(now),
+      );
+      if (typeof result === "string")
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: result,
+        });
+      universalGoal = result;
+    }
+    if (command.type === "thread.metadata.update" && command.universalGoalResult) {
+      const result = command.universalGoalResult;
+      const shell = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (
+        universalGoal?.revision !== result.expected ||
+        shell?.latestRunId !== result.latest ||
+        universalGoal.status !== "active"
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          occurredAt: now,
+          payload: thread,
+        });
+        return;
+      }
+      universalGoal = { ...result.goal, revision: command.commandId };
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
           return {
             ...thread,
             archivedAt: now,
+            ...(thread.universalGoal?.status === "active"
+              ? {
+                  universalGoal: {
+                    ...thread.universalGoal,
+                    revision: command.commandId,
+                    status: "paused" as const,
+                    reason: "Archived",
+                  },
+                }
+              : {}),
             titleRegeneration: null,
             guestShare: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
@@ -6447,6 +6508,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             settledOverride: "settled",
+            ...(thread.universalGoal?.status === "active"
+              ? {
+                  universalGoal: {
+                    ...thread.universalGoal,
+                    revision: command.commandId,
+                    status: "paused" as const,
+                    reason: "Settled",
+                  },
+                }
+              : {}),
             settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
             lastResultAt: null,
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
@@ -6621,6 +6692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   };
           return {
             ...thread,
+            ...(universalGoal === undefined ? {} : { universalGoal }),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -9041,6 +9113,112 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    const control =
+      command.createdBy === "user" &&
+      command.guestMessageId === undefined &&
+      !command.senderThreadId &&
+      isUniversalGoalCommand(command.text);
+    if (
+      (control || command.universalGoalStep) &&
+      !isListedThreadLineage(projection.thread.lineage)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Universal Goals are only available in main threads.",
+      });
+    }
+    if (control) {
+      if (
+        command.dispatchMode.type === "defer_start" &&
+        command.dispatchMode.workspaceStrategy?.type === "worktree"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Finish creating this worktree before starting a Universal Goal.",
+        });
+      }
+      const now = yield* DateTime.now;
+      const result = goalControl(
+        projection.thread.universalGoal,
+        command.text.trim().slice(7),
+        command.commandId,
+        DateTime.toEpochMillis(now),
+      );
+      if (typeof result === "string" || command.attachments.length > 0)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: typeof result === "string" ? result : "Send goal controls without attachments.",
+        });
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: {
+          ...projection.thread,
+          universalGoal: result,
+          updatedAt: now,
+          ...(result?.status === "active"
+            ? { settledOverride: null, settledAt: null, limitRecovery: null }
+            : {}),
+        },
+      });
+      return;
+    }
+    if (command.universalGoalStep) {
+      const now = yield* DateTime.now;
+      const ms = DateTime.toEpochMillis(now);
+      const goal = projection.thread.universalGoal;
+      const shell = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(mapDispatchError(command));
+      if (
+        !shell ||
+        !goal ||
+        goal.status !== "active" ||
+        goal.pendingRun !== null ||
+        (goal.deadline !== null && goal.deadline <= ms) ||
+        goal.revision !== command.universalGoalStep.expected ||
+        shell.latestRunId !== command.universalGoalStep.latest ||
+        !goalIdle(shell, ms)
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Universal goal changed before dispatch.",
+        });
+      }
+      const nextId = idAllocator.derive.run({
+        threadId: command.threadId,
+        ordinal: nextRunOrdinal(projection),
+      });
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: {
+          ...projection.thread,
+          updatedAt: now,
+          universalGoal: {
+            ...goal,
+            revision: command.commandId,
+            pendingRun: nextId,
+            turns: goal.turns + 1,
+            lastModel: command.modelSelection ?? projection.thread.modelSelection,
+            reason: "Working",
+          },
+        },
+      });
+      projection = applyToProjection(projection, event);
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -9148,6 +9326,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
       if (
+        projection.thread.universalGoal?.status === "active" ||
         run?.id !== command.usageLimitContinuationOfRunId ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
         !recovery?.autoResume ||
@@ -16521,6 +16700,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const emitEvent = emit(input.events, input.command);
     const { runs, subagents } = input.projection;
     let { thread } = input.projection;
+    if (thread.universalGoal?.status === "active") {
+      thread = {
+        ...thread,
+        universalGoal: {
+          ...thread.universalGoal,
+          status: "paused",
+          revision: input.command.commandId,
+          reason: "Stopped by you",
+          pendingRun: null,
+        },
+        updatedAt: input.now,
+      };
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: input.now,
+        payload: thread,
+      });
+    }
     let recovery = thread.limitRecovery;
     const latest = latestExecutedRun(runs);
     if (latest?.status === "failed") {
@@ -19673,6 +19871,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (
+          thread.universalGoal?.status === "active" ||
           thread.settledOverride === "settled" ||
           (thread.settledOverride === "active" &&
             (command.settledAt === undefined ||

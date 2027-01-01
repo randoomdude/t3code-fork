@@ -1,4 +1,5 @@
 import { Debouncer } from "@tanstack/react-pacer";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
 import * as Schema from "effect/Schema";
@@ -388,6 +389,7 @@ export function reorderProjects(
 }
 
 interface UiStateStore extends UiState {
+  revealProjectThreads?: ScopedProjectRef | null;
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;

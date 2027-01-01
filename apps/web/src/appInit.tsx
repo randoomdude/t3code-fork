@@ -67,7 +67,11 @@ import { getRouter, type AppRouter } from "./router";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
-import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+import {
+  primaryRelayTracingAllowedAtom,
+  primaryServerConfigAtom,
+  serverEnvironment,
+} from "./state/server";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
@@ -341,6 +345,7 @@ export function startAppServices(): AppRouter {
     threadRefsAtom: environmentThreadShells.threadRefsAtom,
   });
   subscribeComposerDraftModelReconciliation({
+    providersAtom: serverEnvironment.providersValueAtom,
     registry: appAtomRegistry,
     threadShellAtom: environmentThreadShells.threadShellAtom,
     threadRefsAtom: environmentThreadShells.threadRefsAtom,

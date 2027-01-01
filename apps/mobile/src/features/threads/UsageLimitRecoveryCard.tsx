@@ -29,14 +29,19 @@ import { useAtomCommand } from "../../state/use-atom-command";
 export function UsageLimitRecoveryCard({
   thread,
   environmentId,
+  canResumeNow,
+  onResumeNow,
 }: {
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
+  canResumeNow?: boolean;
+  onResumeNow?: (() => Promise<void>) | null;
 }) {
   const m = useMessages();
   const gt = useGT();
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
   const [pending, setPending] = useState(false);
+  const [resumingNow, setResumingNow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
@@ -63,6 +68,7 @@ export function UsageLimitRecoveryCard({
   const displayPassed = useDeadlinePassed(displayAt === null ? null : Date.parse(displayAt));
   const [copied, setCopied] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  if (thread.universalGoal?.status === "active") return null;
   const code = thread.runtime?.lastErrorCode;
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
@@ -103,6 +109,17 @@ export function UsageLimitRecoveryCard({
       recovery,
       snoozedUntil: thread.snoozedUntil,
     }) && !resetPassed;
+  const showResumeAnyway =
+    thread.settledOverride !== "settled" &&
+    Boolean(canResumeNow && onResumeNow) &&
+    (!canSchedule || scheduled || !resetPassed);
+  async function resumeAnyway() {
+    if (!onResumeNow) return;
+    setResumingNow(true);
+    setError(null);
+    await onResumeNow();
+    setResumingNow(false);
+  }
   async function toggle(action: "resume" | "snooze") {
     if (!resetAt || !runId || !canSchedule) return;
     if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {
@@ -199,7 +216,7 @@ export function UsageLimitRecoveryCard({
         {workspaceLimit && isRetry && resumes && resetText !== null ? (
           <Text className="text-sm text-foreground-muted">{resetText}</Text>
         ) : null}
-        {chatGptLimit || canSchedule ? (
+        {chatGptLimit || canSchedule || showResumeAnyway ? (
           // The margins cancel the 44pt touch height so the links sit 8pt under the text.
           <View className="-mb-3 -mt-2 flex-row flex-wrap gap-x-4">
             {chatGptLimit ? (
@@ -208,6 +225,13 @@ export function UsageLimitRecoveryCard({
                 role={action.role}
                 disabled={actionPending}
                 onPress={action.run}
+              />
+            ) : null}
+            {showResumeAnyway ? (
+              <RecoveryAction
+                label={resumingNow ? gt`Resuming...` : gt`Resume anyway`}
+                disabled={pending || resumingNow}
+                onPress={() => void resumeAnyway()}
               />
             ) : null}
             {canSchedule ? (
@@ -220,12 +244,12 @@ export function UsageLimitRecoveryCard({
                         ? gt`Resume now`
                         : gt`Resume at reset`
                   }
-                  disabled={pending}
+                  disabled={pending || resumingNow}
                   onPress={() => void toggle("resume")}
                 />
                 <RecoveryAction
                   label={snoozed ? gt`Wake now` : gt`Snooze until reset`}
-                  disabled={pending || (!snoozed && resetPassed)}
+                  disabled={pending || resumingNow || (!snoozed && resetPassed)}
                   onPress={() => void toggle("snooze")}
                 />
               </>

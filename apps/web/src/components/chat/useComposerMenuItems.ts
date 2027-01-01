@@ -68,6 +68,7 @@ const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
+const T3GOAL_COMMAND_DESCRIPTION = msg("Start or manage a quota-aware Universal Goal");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
@@ -81,6 +82,7 @@ export function useComposerMenuItems({
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
+  allowUniversalGoal,
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
@@ -104,6 +106,7 @@ export function useComposerMenuItems({
   readonly pullRequestProjectId: ProjectId | null;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  readonly allowUniversalGoal: boolean;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
@@ -297,6 +300,17 @@ export function useComposerMenuItems({
           label: "/wrapped",
           description: messages(WRAPPED_COMMAND_DESCRIPTION),
         },
+        ...(allowUniversalGoal
+          ? ([
+              {
+                id: "slash:t3goal",
+                type: "slash-command",
+                command: "t3goal",
+                label: "/t3goal",
+                description: messages(T3GOAL_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
         ...(secretAvailable
           ? ([
               {

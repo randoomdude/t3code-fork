@@ -1,4 +1,5 @@
 import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isUniversalGoalCommand } from "@t3tools/shared/composerTrigger";
 import { parseUrl } from "@t3tools/shared/url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -59,7 +60,9 @@ export function applyOptimisticUserMessagesAction(
   action: SetStateAction<ChatMessage[]>,
 ): OptimisticUserMessages {
   if (state.threadId !== threadId) return state;
-  const next = typeof action === "function" ? action(state.messages) : action;
+  // Server-owned goal controls change thread metadata and never receive a message echo.
+  const proposed = typeof action === "function" ? action(state.messages) : action;
+  const next = proposed.filter((message) => !isUniversalGoalCommand(message.text));
   const unchanged =
     next.length === state.messages.length &&
     next.every((message, index) => message === state.messages[index]);

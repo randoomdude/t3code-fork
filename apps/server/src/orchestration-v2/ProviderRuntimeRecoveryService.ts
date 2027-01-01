@@ -840,6 +840,43 @@ export const make = Effect.gen(function* () {
         }
       }
       for (const run of runs) {
+        const goal = projection.thread.universalGoal;
+        if (goal?.status === "active" && goal.pendingRun === run.id) {
+          const expired = goal.deadline !== null && goal.deadline <= DateTime.toEpochMillis(now);
+          const resume =
+            !expired &&
+            continueAfterRestart &&
+            run.status === "running" &&
+            goal.stalls < 1 &&
+            !restartContinuationBlocked(projection, run, now, false) &&
+            !(yield* restartStopRequested(
+              projections.getThreadRecords,
+              projection.thread,
+              run,
+            ).pipe(Effect.orElseSucceed(() => true)));
+          events.push({
+            id: yield* allocateEventId(),
+            type: "thread.metadata-updated",
+            threadId: projection.thread.id,
+            occurredAt: now,
+            payload: {
+              ...projection.thread,
+              updatedAt: now,
+              universalGoal: {
+                ...goal,
+                pendingRun: null,
+                revision: commandId,
+                stalls: goal.stalls + 1,
+                status: resume ? "active" : "paused",
+                reason: expired
+                  ? "Deadline reached"
+                  : resume
+                    ? "Checking interrupted work"
+                    : "Interrupted during restart. Review before resuming.",
+              },
+            },
+          });
+        }
         // A cancelled run is skipped by the next send. Keep an unbound worktree setup
         // retryable like Stop does, or that send would start in the project checkout.
         const status =

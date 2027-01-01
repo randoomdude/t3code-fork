@@ -57,6 +57,8 @@ import {
   readSavedDrafts,
   UnreadableSavedDraft,
 } from "@t3tools/client-runtime/state/saved-drafts";
+import { goalReplacedExhaustedAccount } from "@t3tools/client-runtime/state/universal-goal";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { draftModelPickMatchesThread } from "@t3tools/shared/model";
 
 import { writeFileAtomically } from "../lib/atomic-file";
@@ -1923,6 +1925,9 @@ export function isFreshSessionPending(draftKey: string): boolean {
 }
 
 export function subscribeComposerDraftModelReconciliation(input: {
+  readonly providersAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<ServerProvider> | null>;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
   readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
@@ -1944,7 +1949,11 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const ref = parseScopedThreadKey(key);
       if (!ref || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
+      if (
+        !thread ||
+        (!thread.universalGoal?.lastModel &&
+          !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
+      )
         continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
@@ -1956,7 +1965,13 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection)
+        (draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection) ||
+          goalReplacedExhaustedAccount(
+            draft.modelSelection,
+            authoritativeThread,
+            () => get(input.providersAtom(ref.environmentId)),
+            Date.now(),
+          ))
       ) {
         matches.push([key, draft]);
       }

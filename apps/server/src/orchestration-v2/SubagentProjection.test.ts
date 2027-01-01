@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   NodeId,
   RunId,
   RunAttemptId,
@@ -100,9 +101,28 @@ function taskFixture() {
   return { projection: { ...projection, runs: [run] }, run };
 }
 
-it("starts a subagent child with none of the parent's issue links", () => {
+it("keeps parent issue links and Universal Goals out of subagents", () => {
   const parent: OrchestrationV2AppThread = {
     ...makeParentThread(),
+    universalGoal: {
+      revision: CommandId.make("parent-goal"),
+      objective: "Test",
+      criteria: "",
+      strategy: "balanced",
+      status: "active",
+      reason: "Working",
+      progress: "",
+      next: "",
+      deadline: null,
+      turns: 1,
+      stalls: 0,
+      pendingRun: null,
+      models: ["current"],
+      allowCredits: false,
+      weeklyReserve: null,
+      sessionReserve: null,
+      cooldowns: {},
+    },
     issues: [
       {
         tracker: IssueTrackerKind.make("github"),
@@ -131,6 +151,7 @@ it("starts a subagent child with none of the parent's issue links", () => {
     creationSource: "mcp",
   });
   assert.deepStrictEqual(child.issues ?? [], []);
+  assert.isUndefined(child.universalGoal);
 });
 
 it("truncates long subagent titles at a grapheme boundary", () => {

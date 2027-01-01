@@ -81,7 +81,21 @@ export function collectLimitNotices(
   presentations: LimitPresentations,
   resolve: M = mSource,
 ): readonly string[] {
-  return collectLimitNoticesWith(presentations, limitNoticeCopy(resolve));
+  const reports = new Set<string>();
+  for (const presentation of presentations.values()) {
+    for (const provider of presentation.serverConfig?.providers ?? []) {
+      const report = provider.resetReport;
+      if (report)
+        reports.add(
+          [
+            provider.displayName ?? provider.driver,
+            resolve(msg("Reset reported")),
+            report.detail,
+          ].join(" · "),
+        );
+    }
+  }
+  return [...reports, ...collectLimitNoticesWith(presentations, limitNoticeCopy(resolve))];
 }
 
 /** @public */

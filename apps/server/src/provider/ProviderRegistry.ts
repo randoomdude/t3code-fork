@@ -12,6 +12,7 @@ import {
   type ServerProviderUpdateState,
 } from "@t3tools/contracts/server";
 import type { ProviderDriverError } from "./Errors.ts";
+import { pollResetReports } from "./resetReports.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1790,8 +1791,13 @@ export const layer = Layer.effect(
       if (instance) yield* refreshOneUsage(instance, fresh);
     });
 
+    const reports = yield* pollResetReports(
+      Effect.gen(function* () {
+        yield* PubSub.publish(changesPubSub, yield* Ref.get(providersRef));
+      }),
+    );
     return {
-      getProviders: Ref.get(providersRef),
+      getProviders: Ref.get(providersRef).pipe(Effect.map(reports)),
       refresh: (provider?: ProviderDriverKind) =>
         refresh(provider).pipe(Effect.catchCause(recoverRefreshFailure)),
       refreshInstance: (instanceId: ProviderInstanceId) =>
@@ -1823,7 +1829,7 @@ export const layer = Layer.effect(
       getProviderMaintenanceCapabilitiesForInstance,
       setProviderMaintenanceActionState,
       get streamChanges() {
-        return Stream.fromPubSub(changesPubSub);
+        return Stream.fromPubSub(changesPubSub).pipe(Stream.map(reports));
       },
     } satisfies ProviderRegistry["Service"];
   }),

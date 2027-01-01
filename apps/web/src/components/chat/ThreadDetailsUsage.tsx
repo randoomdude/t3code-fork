@@ -25,6 +25,7 @@ import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { ensureLocalApi } from "../../localApi";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -204,6 +205,9 @@ export function ThreadDetailsUsage({
           const label =
             (driver === provider?.driver && !pool && provider?.displayName?.trim()) ||
             (driver ? (providerClients.get(driver)?.label ?? driver) : gt`Usage limits`);
+          const report = providers.find(
+            (entry) => entry.driver === driver && entry.resetReport,
+          )?.resetReport;
           const count = pool?.columns.length ?? 1;
           const [weekly] = weeklyLimits;
           const summary = weekly ? [weekly] : limits.length > 3 ? limits.slice(0, 2) : limits;
@@ -281,6 +285,23 @@ export function ThreadDetailsUsage({
                   />
                 </span>
               </CollapsibleTrigger>
+              {report && /^https:\/\/x\.com\/\w+\/status\/\d+$/.test(report.post) ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    className="mx-2 mb-1 block"
+                    onClick={() => void ensureLocalApi().shell.openExternal(report.post)}
+                  >
+                    <span className="block rounded-md bg-warning/15 px-2 py-1 text-xs font-medium text-warning-foreground hover:underline">
+                      {gt`Reset reported`} ↗
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipPopup side="left">
+                    {report.detail}
+                    <br />
+                    {new Date(report.date).toLocaleString()}
+                  </TooltipPopup>
+                </Tooltip>
+              ) : null}
               <CollapsiblePanel>
                 <div className="mx-px flex flex-wrap gap-x-3 gap-y-1 px-2.5 pt-0.5">
                   {limits.flatMap(({ key, reading }) => {

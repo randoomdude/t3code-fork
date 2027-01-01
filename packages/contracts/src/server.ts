@@ -292,6 +292,13 @@ export const McpStartupFailure = Schema.Struct({
 export type McpStartupFailure = typeof McpStartupFailure.Type;
 
 export const ServerProvider = Schema.Struct({
+  resetReport: Schema.optionalKey(
+    Schema.Struct({
+      date: Schema.String,
+      detail: Schema.String,
+      post: Schema.String,
+    }),
+  ),
   mcpStartupFailures: Schema.optionalKey(Schema.Array(McpStartupFailure)),
   // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,

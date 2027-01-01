@@ -6428,6 +6428,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestResultAt, { milliseconds: 1 });
     }
+    if (
+      command.type === "thread.metadata.update" &&
+      (command.universalGoalControl !== undefined || command.universalGoalResult !== undefined) &&
+      !isListedThreadLineage(thread.lineage)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Universal Goals are only available in main threads.",
+      });
+    }
     let universalGoal = thread.universalGoal;
     if (command.type === "thread.metadata.update" && command.universalGoalControl !== undefined) {
       const result = goalControl(
@@ -9107,6 +9118,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.guestMessageId === undefined &&
       !command.senderThreadId &&
       isUniversalGoalCommand(command.text);
+    if (
+      (control || command.universalGoalStep) &&
+      !isListedThreadLineage(projection.thread.lineage)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Universal Goals are only available in main threads.",
+      });
+    }
     if (control) {
       if (
         command.dispatchMode.type === "defer_start" &&

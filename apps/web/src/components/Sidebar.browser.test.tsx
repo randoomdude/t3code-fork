@@ -56,6 +56,7 @@ import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
+import { ChatHeader } from "./chat/ChatHeader";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
@@ -932,6 +933,58 @@ describe("sidebar thread click", () => {
 });
 
 describe("sidebar settled pagination", () => {
+  it("reveals active, snoozed and settled threads for the requested project only", async () => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    const target = project("target");
+    const other = project("other");
+    vi.mocked(useProjects).mockReturnValue([target, other]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([target.environmentId]));
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      ["Open item", "Sleeping item", "Finished item", "Other item"].map((title, i) =>
+        makeThreadFixture({
+          environmentId: target.environmentId,
+          projectId: i === 3 ? other.id : target.id,
+          id: ThreadId.make("item-" + i),
+          title,
+          ...(i === 1
+            ? { snoozedAt: "2026-01-01T00:00:00.000Z", snoozedUntil: "2099-01-01T00:00:00.000Z" }
+            : {}),
+          ...(i === 2
+            ? { settledOverride: "settled" as const, settledAt: "2026-01-01T00:00:00.000Z" }
+            : {}),
+        }),
+      ),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <ChatHeader
+          activeThreadEnvironmentId={target.environmentId}
+          activeThreadId={ThreadId.make("draft")}
+          activeThreadTitle="New thread"
+          isServerThread={false}
+          activeProject={target}
+          originTitle={null}
+          originDescription={null}
+          onOpenOrigin={() => {}}
+          onNewThreadInProject={() => {}}
+          onOpenProjectSettings={() => {}}
+          rightPanelOpen={false}
+        />
+      </SidebarProvider>,
+    );
+    await screen
+      .getByRole("button", { name: "New thread in target", exact: true })
+      .click({ button: "right" });
+    await page.getByText("Show all threads", { exact: true }).click();
+    for (const title of ["Open item", "Sleeping item", "Finished item"]) {
+      await expect.element(screen.getByText(title)).toBeInTheDocument();
+    }
+    await expect.element(screen.getByText("Other item")).not.toBeInTheDocument();
+  });
+
   it("retries a failed page without revealing another one", async () => {
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
     let loaded = 0;

@@ -323,6 +323,7 @@ function modelReconciliationHarness(
   onTestFinished(registry.mount(selectedShell));
   onTestFinished(
     subscribeComposerDraftModelReconciliation({
+      providersAtom: () => Atom.make(null),
       registry,
       threadShellAtom: shells.threadShellAtom,
       threadRefsAtom: shells.threadRefsAtom,

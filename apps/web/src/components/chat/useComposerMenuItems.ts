@@ -82,6 +82,7 @@ export function useComposerMenuItems({
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
+  allowUniversalGoal,
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
@@ -105,6 +106,7 @@ export function useComposerMenuItems({
   readonly pullRequestProjectId: ProjectId | null;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  readonly allowUniversalGoal: boolean;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
@@ -298,13 +300,17 @@ export function useComposerMenuItems({
           label: "/wrapped",
           description: messages(WRAPPED_COMMAND_DESCRIPTION),
         },
-        {
-          id: "slash:t3goal",
-          type: "slash-command",
-          command: "t3goal",
-          label: "/t3goal",
-          description: messages(T3GOAL_COMMAND_DESCRIPTION),
-        },
+        ...(allowUniversalGoal
+          ? ([
+              {
+                id: "slash:t3goal",
+                type: "slash-command",
+                command: "t3goal",
+                label: "/t3goal",
+                description: messages(T3GOAL_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
         ...(secretAvailable
           ? ([
               {

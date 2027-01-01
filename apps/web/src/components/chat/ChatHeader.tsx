@@ -26,6 +26,8 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
+import { useOptionalSidebar } from "../ui/sidebar";
+import { useUiStateStore } from "../../uiStateStore";
 import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
@@ -112,6 +114,7 @@ export const ChatHeader = memo(function ChatHeader({
     ? (scratchProjectDefaultLabel(activeProject, m) ??
       resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings))
     : undefined;
+  const sidebar = useOptionalSidebar();
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
@@ -271,18 +274,37 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
-    if (!isServerThread && onOpenProjectSettings === undefined) return;
+    const projectMenu =
+      !isServerThread ||
+      (event.target as HTMLElement).closest("[data-project-breadcrumb]") !== null;
+    const showThreads = activeProject && !activeProject.archivedAt && sidebar;
+    if (projectMenu && !showThreads && !onOpenProjectSettings) return;
     event.preventDefault();
-    if (!isServerThread) {
+    if (projectMenu) {
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
         .show(
-          [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
+          [
+            ...(showThreads ? [{ id: "project-threads", label: gt`Show all threads` }] : []),
+            ...(onOpenProjectSettings
+              ? [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }]
+              : []),
+          ],
           { x: event.clientX, y: event.clientY },
           contextMenuSourceOf(event),
         )
         .then((action) => {
+          if (action === "project-threads" && activeProject && sidebar) {
+            useUiStateStore.setState({
+              revealProjectThreads: {
+                environmentId: activeProject.environmentId,
+                projectId: activeProject.id,
+              },
+            });
+            if (sidebar.isMobile) sidebar.setOpenMobile(true);
+            else sidebar.setOpen(true);
+          }
           if (action === "project-settings") onOpenProjectSettings?.();
         });
       return;
@@ -336,7 +358,10 @@ export const ChatHeader = memo(function ChatHeader({
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
-                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
+                    <span
+                      data-project-breadcrumb
+                      className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground"
+                    />
                   }
                   label={activeProjectName}
                 >
@@ -348,6 +373,7 @@ export const ChatHeader = memo(function ChatHeader({
                     <button
                       type="button"
                       aria-label={gt`New thread in ${{ project: activeProjectName }}`}
+                      data-project-breadcrumb
                       onClick={onNewThreadInProject}
                       className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       data-abandons-rename

@@ -75,6 +75,7 @@ import type {
 } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ProviderSession,
 } from "@t3tools/contracts/orchestrationV2";
@@ -2120,7 +2121,8 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
-                    {props.selectedThread.universalGoal ? (
+                    {isListedThreadLineage(props.selectedThread.lineage) &&
+                    props.selectedThread.universalGoal ? (
                       <UniversalGoalCard
                         key={props.selectedThread.id}
                         goal={props.selectedThread.universalGoal}
@@ -2371,6 +2373,7 @@ function ThreadDetailBody(
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),
                             }
                           : {})}
+                        allowUniversalGoal={isListedThreadLineage(props.selectedThread.lineage)}
                         offersSideChat={props.offersSideChat && canRunThreadCommand}
                         serverConfig={props.serverConfig}
                         queueCount={props.selectedThreadQueueCount}

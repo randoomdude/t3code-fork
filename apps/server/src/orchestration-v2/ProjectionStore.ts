@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { type GuestShareListResult, pendingGuestMessageCount } from "@t3tools/contracts/guestShare";
 import {
+  isListedThreadLineage,
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
@@ -2808,7 +2809,9 @@ export function threadShellFromProjection(
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
-    universalGoal: projection.thread.universalGoal ?? null,
+    universalGoal: isListedThreadLineage(projection.thread.lineage)
+      ? (projection.thread.universalGoal ?? null)
+      : null,
     limitRecovery: projection.thread.limitRecovery ?? null,
     deletedAt: projection.thread.deletedAt,
   };
@@ -3095,7 +3098,9 @@ function shellFromState(input: {
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
-    universalGoal: input.state.thread.universalGoal ?? null,
+    universalGoal: isListedThreadLineage(input.state.thread.lineage)
+      ? (input.state.thread.universalGoal ?? null)
+      : null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
     deletedAt: input.state.thread.deletedAt,
   };

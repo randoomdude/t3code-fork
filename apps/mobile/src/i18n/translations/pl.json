@@ -6048,6 +6048,7 @@
   "7f885e0e9626b3d2": "Brak zgłoszonych limitów.",
   "0c6e1cc420310b66": [["source"], ": brak kont Codex, Claude lub Grok. Pominięto ", ["providers"], "."],
   "ae26cde57e70ff51": [["source"], ": Brak zgłoszonych kont."],
+  "609896e6df12349f": "Zgłoszono reset",
   "b8b564f4038a8c82": [["days"], " d. ", ["hours"], " godz."],
   "f721d8b0131c9d36": [["label"], " · pozostało ", ["count"], " · wygasa za ", ["expires"]],
   "14ee7ef93475b6cf": [["label"], " · pozostało ", ["count"]],

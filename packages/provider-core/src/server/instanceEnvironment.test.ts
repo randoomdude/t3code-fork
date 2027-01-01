@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { setWindowsPath } from "@t3tools/shared/shell";
 
 import {
   mergeProviderInstanceEnvironment,
@@ -159,6 +160,7 @@ describe("mergeProviderInstanceEnvironment", () => {
 
   it.effect("replaces every inherited spelling of a name on Windows, and only there", () =>
     Effect.gen(function* () {
+      const path = yield* Path.Path;
       const merge = (platform: NodeJS.Platform) =>
         mergeProviderInstanceEnvironment(
           [{ name: "Https_Proxy", value: "http://gateway", sensitive: false }],
@@ -173,7 +175,7 @@ describe("mergeProviderInstanceEnvironment", () => {
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
         ),
-      ).toEqual({ CODEX_HOME: "/home/ada/corp" });
+      ).toEqual({ CODEX_HOME: path.join("/home/ada", "corp") });
       // Upper case sorts first, so it also wins where a spawn merges the parent environment back.
       expect(yield* merge("win32")).toEqual({ HTTPS_PROXY: "http://gateway", PATH: "/bin" });
       expect(yield* merge("linux")).toEqual({
@@ -181,7 +183,23 @@ describe("mergeProviderInstanceEnvironment", () => {
         Https_Proxy: "http://gateway",
         PATH: "/bin",
       });
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([
+    { label: "follows the host's PATH", name: "GITLAB_HOST", expected: "C:\\Windows;C:\\glab" },
+    { label: "keeps the instance's own PATH", name: "Path", expected: "configured" },
+  ])("$label when a CLI is installed on Windows after launch", ({ name, expected }) =>
+    Effect.gen(function* () {
+      const host: NodeJS.ProcessEnv = { Path: "C:\\Windows" };
+      const merged = yield* mergeProviderInstanceEnvironment(
+        [{ name, value: "configured", sensitive: false }],
+        host,
+      );
+      setWindowsPath(host, "C:\\Windows;C:\\glab");
+      const paths = Object.entries({ ...merged }).filter(([key]) => key.toUpperCase() === "PATH");
+      expect(paths.map(([, value]) => value)).toEqual([expected]);
+    }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 });
 

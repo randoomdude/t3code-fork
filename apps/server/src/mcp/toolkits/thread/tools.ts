@@ -1,3 +1,4 @@
+import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import {
   ScheduledTaskId,
   TrimmedNonEmptyString,
@@ -18,6 +19,8 @@ import {
   UniversalGoal,
 } from "@t3tools/contracts/orchestrationV2";
 import {
+  OrchestratorMcpDelegationClaimsInput,
+  OrchestratorMcpDelegationClaimsResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
@@ -312,6 +315,17 @@ const UniversalGoalTool = Tool.make("t3_universal_goal", {
   .annotate(Tool.Title, "Manage a Universal Goal")
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true);
+const ThreadDelegationClaimsTool = Tool.make("t3_thread_delegation_claims", {
+  ...commandTool,
+  description:
+    "List the threads here that claim a parent in `parentEnvironmentId`, or release the claims in `release` so those threads stand on their own.",
+  parameters: OrchestratorMcpDelegationClaimsInput,
+  success: OrchestratorMcpDelegationClaimsResult,
+  dependencies: [...commandTool.dependencies, RemoteDelegation.RemoteDelegation],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
@@ -324,4 +338,5 @@ export const ThreadToolkit = Toolkit.make(
   QueueTool,
   SubmitOutputTool,
   UniversalGoalTool,
+  ThreadDelegationClaimsTool,
 );

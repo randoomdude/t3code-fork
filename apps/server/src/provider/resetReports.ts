@@ -35,7 +35,7 @@ const fresh = (date: string, now: number) => {
   return age >= 0 && age < 86_400_000;
 };
 
-export function parseResetReports(data: typeof feed.Type, now: number): Reports {
+function parseResetReports(data: typeof feed.Type, now: number): Reports {
   const reports: Reports = new Map();
   for (const [driver, product] of products) {
     for (const event of data.products[product]?.events ?? []) {

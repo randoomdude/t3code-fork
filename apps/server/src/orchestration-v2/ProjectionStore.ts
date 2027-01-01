@@ -7768,7 +7768,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE t.deleted_at IS NULL
             AND ${options.threadId === undefined ? sql`1` : sql`t.thread_id = ${options.threadId}`}
             AND COALESCE(json_extract(t.payload_json, '$.universalGoal.status'), '') != 'active'
-            AND COALESCE(json_extract(r.payload_json, '$.userMessageId'), '') NOT LIKE 't3goal:%'
+            AND CASE WHEN json_valid(r.payload_json) THEN COALESCE(json_extract(r.payload_json, '$.userMessageId'), '') NOT LIKE 't3goal:%' ELSE 0 END
             AND t.provider_instance_id = r.provider_instance_id
             -- The sweep runs every scheduler tick. Without this list the latest-run
             -- lookup above sorts every run of every thread, tens of milliseconds

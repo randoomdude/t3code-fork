@@ -6,6 +6,7 @@ import {
   type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2Command,
@@ -603,7 +604,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         } = yield* readThread(input.threadId);
         return {
           threadId: thread.id,
-          universalGoal: thread.universalGoal ?? null,
+          universalGoal: isListedThreadLineage(thread.lineage)
+            ? (thread.universalGoal ?? null)
+            : null,
         };
       }),
     ),

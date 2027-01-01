@@ -719,6 +719,13 @@ function useSidebarThreads(input: {
         count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
       })),
     settledShelfExpanded,
+    expandProjectThreads: (group: SidebarProjectSnapshot) => {
+      setProjectExpanded(sidebarFolderExpansionKeys(group), true);
+      setShowAllFolderKeys((keys) => new Set(keys).add(group.projectKey));
+      setSettledShelfExpanded(true);
+      setSnoozedShelfExpanded(true);
+      setWorkingShelfExpanded(true);
+    },
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
@@ -1441,6 +1448,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
+              ...(!group.archived ? [{ id: "project-threads", label: gt`Show all threads` }] : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1457,6 +1465,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "project-threads":
+            useUiStateStore.setState({ revealProjectThreads: group.memberProjectRefs[0] ?? null });
+            return;
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -1502,6 +1513,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
+    expandProjectThreads,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -1781,6 +1793,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
   };
+  const showProjectThreads = useStableCallback((group: SidebarProjectSnapshot) => {
+    setSearchFocused(false);
+    clearThreadSearch();
+    setProjectScopeKeys([group.projectKey]);
+    expandProjectThreads(group);
+  });
+  const requestedProject = useUiStateStore((state) => state.revealProjectThreads);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume a breadcrumb request once the sidebar has mounted and resolved the project's group.
+  useEffect(() => {
+    if (!requestedProject) return;
+    const group = scopeGroups.find((entry) =>
+      entry.memberProjectRefs.some(
+        (ref) =>
+          ref.environmentId === requestedProject.environmentId &&
+          ref.projectId === requestedProject.projectId,
+      ),
+    );
+    if (!group && (!allProjectSnapshotsReady || !allProjectConfigsReady)) return;
+    useUiStateStore.setState({ revealProjectThreads: null });
+    if (group) showProjectThreads(group);
+  }, [
+    requestedProject,
+    scopeGroups,
+    allProjectSnapshotsReady,
+    allProjectConfigsReady,
+    showProjectThreads,
+  ]);
   const selectThreadSearchResult = useStableCallback((thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);

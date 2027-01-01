@@ -24,7 +24,13 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
@@ -1355,6 +1361,7 @@ function modelReconciliationHarness(
   const flush = () => {
     for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
   };
+  const providers = Atom.make<ReadonlyArray<ServerProvider> | null>(null);
   const selectedThreadId = ThreadId.make("another-selected-thread");
   const thread: OrchestrationV2ThreadShell = {
     ...makeThreadProjectionFixture().thread,
@@ -1433,6 +1440,7 @@ function modelReconciliationHarness(
   onTestFinished(registry.mount(selectedShell));
   onTestFinished(
     subscribeComposerDraftModelReconciliation({
+      providersAtom: () => providers,
       registry,
       threadShellAtom: shells.threadShellAtom,
       threadRefsAtom: shells.threadRefsAtom,
@@ -1443,6 +1451,10 @@ function modelReconciliationHarness(
   flush();
   return {
     flush,
+    setProviders(value: ReadonlyArray<ServerProvider>) {
+      registry.set(providers, value);
+      flush();
+    },
     showInFlightPick(pick: ModelSelection | null) {
       registry.set(inFlightPickAtom, pick);
       flush();
@@ -1680,6 +1692,62 @@ describe("composerDraftStore modelSelection", () => {
 
   beforeEach(() => {
     resetComposerDraftStore();
+  });
+
+  it("follows a goal account switch only once the draft account is exhausted", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+    const current = modelSelection(CODEX_DRIVER, "gpt-5.5");
+    const other = ProviderInstanceId.make("codex_2");
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "keep this follow-up");
+    store.setModelSelection(threadRef, { ...current, instanceId: other }, { explicit: true });
+    const account = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+      instanceId,
+      driver: CODEX_DRIVER,
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+      usageLimits: {
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent }],
+      },
+    });
+    h.setProviders([account(CODEX_INSTANCE, 25), account(other, 99)]);
+    h.update({
+      modelSelection: current,
+      universalGoal: {
+        revision: CommandId.make("goal"),
+        objective: "Test",
+        criteria: "",
+        strategy: "balanced",
+        status: "active",
+        reason: "Working",
+        progress: "",
+        next: "",
+        deadline: null,
+        turns: 2,
+        stalls: 0,
+        pendingRun: null,
+        models: ["current"],
+        lastModel: current,
+        allowCredits: false,
+        weeklyReserve: null,
+        sessionReserve: null,
+        cooldowns: {},
+      },
+    });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.activeProvider).toBe(other);
+    h.setProviders([account(CODEX_INSTANCE, 25), account(other, 100)]);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toMatchObject({
+      activeProvider: null,
+      prompt: "keep this follow-up",
+    });
   });
 
   it("retains a pick matching cached state until the live shell confirms it", () => {

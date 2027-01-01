@@ -1,3 +1,4 @@
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import {
   composerSearchQuery,
   settleComposerSearch,
@@ -297,6 +298,7 @@ function slashItems(input: {
   readonly atPromptStart: boolean;
   readonly provider: ServerProvider | null;
   readonly cwd: string | null;
+  readonly allowUniversalGoal: boolean;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
   readonly offersSecret: boolean;
@@ -334,7 +336,7 @@ function slashItems(input: {
   local("wrapped", resolve(msg("Open your T3 Code Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and T3's own run only there too.
-  if (input.atPromptStart) {
+  if (input.atPromptStart && input.allowUniversalGoal) {
     local("t3goal", resolve(msg("Start or manage a quota-aware Universal Goal")));
   }
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {
@@ -815,7 +817,7 @@ function MenuPopover(props: {
     trigger.kind === "path" ? pathQuery : null,
   );
   const threadShell = useAtomValue(
-    trigger.kind === "pull-request"
+    trigger.kind === "pull-request" || (props.hasThread && trigger.kind === "slash-command")
       ? environmentThreadShells.threadShellAtom(props.threadRef)
       : NO_SHELL,
   );
@@ -869,6 +871,9 @@ function MenuPopover(props: {
           atPromptStart: props.atPromptStart,
           provider: props.provider,
           cwd: props.cwd,
+          allowUniversalGoal:
+            !props.hasThread ||
+            (threadShell !== null && isListedThreadLineage(threadShell.lineage)),
           hasThread: props.hasThread,
           local: props.local,
           offersSecret: props.onAddSecret !== null,

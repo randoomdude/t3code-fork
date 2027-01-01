@@ -156,6 +156,7 @@ export function buildComposerSlashCommandItems(
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersFork?: boolean;
+    readonly allowUniversalGoal?: boolean;
     readonly offersSideChat?: boolean;
     readonly offersSecret?: boolean;
     readonly offersWrapped?: boolean;
@@ -198,7 +199,7 @@ export function buildComposerSlashCommandItems(
 
   // Only the model picker and /secret work inside a message.
   if (!input.atMessageStart) return items;
-  if ("t3goal".includes(query)) {
+  if (input.allowUniversalGoal !== false && "t3goal".includes(query)) {
     items.push({
       id: "cmd:t3goal",
       type: "slash-command",
@@ -357,6 +358,7 @@ export function useComposerCommandMenu({
   modelProviders,
   onFreshSession,
   onForkLatest,
+  allowUniversalGoal = true,
   offersSideChat = false,
   onAddSecret,
 }: {
@@ -389,6 +391,7 @@ export function useComposerCommandMenu({
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
+  readonly allowUniversalGoal?: boolean;
   readonly offersSideChat?: boolean;
   /** `/secret` opens the add-secret sheet, which inserts where the command was typed. */
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
@@ -536,6 +539,7 @@ export function useComposerCommandMenu({
           offersUsageLimits,
           offersFork: onForkLatest !== undefined,
           offersFreshSession: onFreshSession !== undefined,
+          allowUniversalGoal,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
           offersWrapped: onOpenWrapped !== undefined,

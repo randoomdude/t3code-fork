@@ -1,5 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { UniversalGoal, UniversalGoalStrategy } from "@t3tools/contracts/orchestrationV2";
 
@@ -29,6 +31,38 @@ export function hasActiveThreadGoal(thread: {
   readonly universalGoal?: { readonly status?: string } | null | undefined;
 }): boolean {
   return thread.goal?.status === "active" || thread.universalGoal?.status === "active";
+}
+
+export function goalReplacedExhaustedAccount(
+  pick: ModelSelection,
+  thread: {
+    readonly modelSelection: ModelSelection;
+    readonly universalGoal?: UniversalGoal | null | undefined;
+  },
+  readProviders: () => ReadonlyArray<ServerProvider> | null,
+  now: number,
+): boolean {
+  const { modelSelection: current, universalGoal: goal } = thread;
+  if (
+    !goal?.lastModel ||
+    current.instanceId === pick.instanceId ||
+    current.model !== pick.model ||
+    goal.lastModel.instanceId !== current.instanceId ||
+    goal.lastModel.model !== current.model
+  )
+    return false;
+  const providers = readProviders();
+  const previous = providers?.find((provider) => provider.instanceId === pick.instanceId);
+  const replacement = providers?.find((provider) => provider.instanceId === current.instanceId);
+  return Boolean(
+    previous &&
+    replacement &&
+    previous.driver === replacement.driver &&
+    replacement.enabled &&
+    replacement.status === "ready" &&
+    exhaustedUsageWindow(previous, now, pick.model) &&
+    !exhaustedUsageWindow(replacement, now, current.model),
+  );
 }
 
 export function effectiveUniversalGoalMaxTurns(goal: Pick<UniversalGoal, "maxTurns">): number {

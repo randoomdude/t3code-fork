@@ -95,8 +95,12 @@ const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 const SidebarMobileContext = React.createContext<SidebarMobileContextProps | null>(null);
 const SidebarInstanceContext = React.createContext<SidebarInstanceContextProps | null>(null);
 
+export function useOptionalSidebar() {
+  return React.use(SidebarContext);
+}
+
 function useSidebar() {
-  const context = React.use(SidebarContext);
+  const context = useOptionalSidebar();
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.");
   }

@@ -99,6 +99,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  isListedThreadLineage,
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
 } from "@t3tools/contracts/orchestrationV2";
@@ -3158,8 +3159,10 @@ export default function ChatView(props: ChatViewProps) {
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
   const armFreshSessionStable = useStableCallback(() => armFreshSession(routeThreadKey));
+  const allowUniversalGoal =
+    !embedded && (!activeThreadShell || isListedThreadLineage(activeThreadShell.lineage));
   const changeUniversalGoal = async (universalGoalControl: string): Promise<string | null> => {
-    if (!activeThreadShell) return gt`Could not update this goal.`;
+    if (!allowUniversalGoal || !activeThreadShell) return gt`Could not update this goal.`;
     const result = await updateThreadMetadata({
       environmentId,
       input: { threadId: activeThreadShell.id, universalGoalControl },
@@ -4014,9 +4017,9 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
-        {activeThreadShell?.universalGoal && (
+        {allowUniversalGoal && activeThreadShell?.universalGoal && (
           <UniversalGoalCard
-            key={routeThreadKey}
+            key={`universal-goal:${routeThreadKey}`}
             goal={activeThreadShell.universalGoal}
             change={changeUniversalGoalStable}
           />
@@ -4637,6 +4640,7 @@ export default function ChatView(props: ChatViewProps) {
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
+                                allowUniversalGoal={allowUniversalGoal}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}

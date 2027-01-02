@@ -25,6 +25,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import {
@@ -147,6 +148,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { UniversalGoalComposerControl } from "./UniversalGoalComposerControl";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -202,6 +204,7 @@ export interface ThreadComposerProps {
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
   readonly allowUniversalGoal?: boolean;
+  readonly universalGoal?: UniversalGoal | null;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
@@ -955,6 +958,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
+  const universalGoalControl =
+    props.allowUniversalGoal !== false ? (
+      <UniversalGoalComposerControl
+        draftKey={composerDraftKey}
+        environmentId={props.environmentId}
+        threadId={props.selectedThread.id}
+        goal={props.universalGoal ?? null}
+        size={usesLargeControls ? "large" : "regular"}
+        compact={!compactEditor.isExpanded}
+        disabled={
+          composerLocked ||
+          (props.connectionState === "connected" && !props.canOperateThread) ||
+          queuedEdit !== null
+        }
+        hasAttachments={draftAttachments.length > 0}
+      />
+    ) : null;
+
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -1381,6 +1402,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
+                  {universalGoalControl}
                   {modelControl}
                 </Animated.View>
                 <ComposerDictationButton

@@ -67,7 +67,7 @@ import {
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2Run, UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -559,6 +559,8 @@ export interface ChatComposerProps {
   onToggleKeepFullHistory: () => void;
   onUsageLimitsCommand?: (() => void) | undefined;
   allowUniversalGoal?: boolean;
+  universalGoal?: UniversalGoal | null;
+  onChangeUniversalGoal?: ((control: string) => Promise<string | null>) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
   onForkLatest?: ForkLatest | undefined;
@@ -3339,7 +3341,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadRuns,
   );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
-  const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const routeThreadKey = scopedThreadKey(routeThreadRef);
+  const freshSessionArmed = useFreshSessionArmed(routeThreadKey);
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
     phase !== "running" &&
@@ -3557,6 +3560,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
+        allowUniversalGoal={props.allowUniversalGoal !== false}
+        universalGoal={props.universalGoal ?? null}
+        onChangeUniversalGoal={props.onChangeUniversalGoal}
+        universalGoalDraftKey={routeThreadKey}
+        hasAttachments={
+          composerImages.length > 0 ||
+          composerFiles.length > 0 ||
+          allPreparingComposerImages.length > 0
+        }
+        multipleModelsActive={multipleModelSelections !== null}
       />
     </RuntimeModeLimitsTargetContext>
   );

@@ -1,6 +1,12 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   activeUniversalGoalCooldowns,
+  buildUniversalGoalStartFlags,
+  createDefaultUniversalGoalComposerDraft,
+  formatUniversalGoalMorningSummary,
+  normalizeUniversalGoalClockTime,
+  parseUniversalGoalMorningReserve,
+  UNIVERSAL_GOAL_AUTO_MODELS,
   effectiveUniversalGoalMaxTurns,
   formatUniversalGoalModelsSummary,
   nextUniversalGoalStrategy,
@@ -9,7 +15,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import { msg } from "gt-i18n";
 import { useState } from "react";
-import { Text, View } from "nitro-ui-renderer";
+import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -74,6 +80,11 @@ export function UniversalGoalCard(props: {
       <Text fontSize={13} color={error ? theme.danger : theme.foreground}>
         {error || `${goal.reason} · ${goal.objective.slice(0, 140)}`}
       </Text>
+      {goal.wakeUpTime ? (
+        <Text fontSize={12} color={theme.muted}>
+          {`${m(msg("Morning reserve"))} ${formatUniversalGoalMorningSummary(goal) ?? ""}`}
+        </Text>
+      ) : null}
       {goal.progress ? (
         <Text fontSize={12} color={theme.muted}>
           {`${m(msg("Progress"))} · ${goal.progress.slice(0, 120)}`}
@@ -118,6 +129,81 @@ export function UniversalGoalCard(props: {
           disabled={!canOperate || pending}
           label={m(msg("Cancel goal"))}
           onPress={() => void change("cancel")}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function GoalSetup({ insert }: { readonly insert: (prefix: string) => void }) {
+  const m = useMessages();
+  const theme = useTheme();
+  const [draft, setDraft] = useState(createDefaultUniversalGoalComposerDraft);
+  const [wake, setWake] = useState("");
+  const [percent, setPercent] = useState("50");
+  const clock = normalizeUniversalGoalClockTime(wake);
+  const reserve = parseUniversalGoalMorningReserve(percent);
+  const invalid = wake.trim() !== "" && (!clock || reserve === null);
+  const auto = draft.models.length > 1;
+  return (
+    <View layout={{ paddingHorizontal: 16, gap: 4 }}>
+      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+        <GoalAction
+          disabled={false}
+          label={auto ? m(msg("Auto")) : m(msg("Current model"))}
+          onPress={() =>
+            setDraft({ ...draft, models: auto ? ["current"] : UNIVERSAL_GOAL_AUTO_MODELS })
+          }
+        />
+        <GoalAction
+          disabled={false}
+          label={draft.strategy + " >"}
+          onPress={() =>
+            setDraft({ ...draft, strategy: nextUniversalGoalStrategy(draft.strategy) })
+          }
+        />
+        <GoalAction
+          disabled={false}
+          label={draft.startPaused ? m(msg("Start paused")) : m(msg("Start on send"))}
+          onPress={() => setDraft({ ...draft, startPaused: !draft.startPaused })}
+        />
+        <GoalAction
+          disabled={false}
+          label={draft.allowCredits ? m(msg("Credits: on")) : m(msg("Credits: off"))}
+          onPress={() => setDraft({ ...draft, allowCredits: !draft.allowCredits })}
+        />
+      </View>
+      <Text fontSize={12} color={invalid ? theme.danger : theme.muted}>
+        {`${m(msg("Wake-up time"))} (08:00) / ${m(msg("Morning reserve %"))}`}
+      </Text>
+      <View layout={{ flexDirection: "row", gap: 12 }}>
+        <TextInput
+          layout={{ flex: 1, height: 42 }}
+          placeholder={m(msg("Off"))}
+          defaultValue={wake}
+          onTextChanged={({ text }) => setWake(text)}
+        />
+        <TextInput
+          layout={{ flex: 1, height: 42 }}
+          defaultValue={percent}
+          onTextChanged={({ text }) => setPercent(text)}
+        />
+        <GoalAction
+          label={m(msg("Insert goal"))}
+          disabled={invalid}
+          onPress={() =>
+            insert(
+              [
+                "/t3goal",
+                ...buildUniversalGoalStartFlags({
+                  ...draft,
+                  enabled: true,
+                  wakeUpTime: clock,
+                  morningReserve: reserve,
+                }),
+              ].join(" ") + " ",
+            )
+          }
         />
       </View>
     </View>

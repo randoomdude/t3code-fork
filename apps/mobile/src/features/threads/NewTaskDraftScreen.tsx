@@ -60,12 +60,15 @@ import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
 import {
   clearComposerDraftContent,
+  clearUniversalGoalComposerDraft,
   flushComposerDrafts,
   getComposerDraftSnapshot,
+  readUniversalGoalComposerDraftEntry,
   updateComposerDraftSettings,
   scheduleUnusedComposerAttachmentCleanup,
   useComposerDraft,
 } from "../../state/use-composer-drafts";
+import { applyUniversalGoalComposerDraft } from "@t3tools/client-runtime/state/universal-goal";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
 import { useProjectClone } from "../../state/projectClones";
@@ -751,12 +754,27 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
-      currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-    });
-    if (!message) {
+    const universalGoalEntry = readUniversalGoalComposerDraftEntry(draftKey);
+    if (universalGoalEntry?.draft.enabled && draft.attachments.length > 0) {
+      Dialog.alert(
+        gt`Remove attachments`,
+        gt`Remove attachments before starting a Universal goal.`,
+      );
       return null;
     }
+
+    const builtMessage = flow.buildPendingTaskMessage(creationMetadata, {
+      currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
+    });
+    if (!builtMessage) {
+      return null;
+    }
+    const message = universalGoalEntry?.draft.enabled
+      ? {
+          ...builtMessage,
+          text: applyUniversalGoalComposerDraft(builtMessage.text, universalGoalEntry.draft),
+        }
+      : builtMessage;
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
     const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
@@ -768,6 +786,9 @@ export function NewTaskDraftScreen(props: {
         errorDisplayMessage(error, m) ?? gt`The task could not be saved to the outbox.`,
       );
       return null;
+    }
+    if (universalGoalEntry?.draft.enabled) {
+      clearUniversalGoalComposerDraft(draftKey, universalGoalEntry.revision);
     }
     promptInputRef.current?.blur();
     navigation.dispatch(

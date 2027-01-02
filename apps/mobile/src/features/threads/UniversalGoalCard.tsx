@@ -1,9 +1,15 @@
 import {
+  DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE,
+  DEFAULT_UNIVERSAL_GOAL_WAKE_UP_TIME,
   UNIVERSAL_GOAL_MODEL_ALIASES,
   activeUniversalGoalCooldowns,
   effectiveUniversalGoalMaxTurns,
   formatUniversalGoalModelsSummary,
+  formatUniversalGoalMorningControl,
+  formatUniversalGoalMorningSummary,
   nextUniversalGoalStrategy,
+  normalizeUniversalGoalClockTime,
+  parseUniversalGoalMorningReserve,
   toggleUniversalGoalModel,
 } from "@t3tools/client-runtime/state/universal-goal";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -21,6 +27,9 @@ import { SheetScrollView } from "../../components/ui/SheetScrollView";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+const WAKE_TIME_PRESETS = ["07:00", "08:00", "09:00"] as const;
+const MORNING_RESERVE_PRESETS = [30, 50, 70] as const;
+
 export function UniversalGoalCard(props: {
   readonly goal: UniversalGoal;
   readonly threadId: ThreadId;
@@ -35,12 +44,42 @@ export function UniversalGoalCard(props: {
   const [error, setError] = useState("");
   const [objectiveDraft, setObjectiveDraft] = useState(goal.objective);
   const [criteriaDraft, setCriteriaDraft] = useState(goal.criteria);
+  const [wakeUpDraft, setWakeUpDraft] = useState(goal.wakeUpTime ?? "");
+  const [morningReserveDraft, setMorningReserveDraft] = useState(
+    goal.morningReserve == null ? "" : String(goal.morningReserve),
+  );
+  const [morningError, setMorningError] = useState("");
   const [renderedAt] = useState(() => Date.now());
   const active = goal.status === "active";
   const maxTurns = effectiveUniversalGoalMaxTurns(goal);
   const nextStrategy = nextUniversalGoalStrategy(goal.strategy);
   const modelSummary = formatUniversalGoalModelsSummary(goal);
+  const morningSummary = formatUniversalGoalMorningSummary(goal);
   const cooldowns = activeUniversalGoalCooldowns(goal.cooldowns, renderedAt);
+
+  function saveMorningReserve() {
+    const wakeTrimmed = wakeUpDraft.trim();
+    const normalizedWake = wakeTrimmed ? normalizeUniversalGoalClockTime(wakeTrimmed) : null;
+    if (wakeTrimmed && !normalizedWake) {
+      setMorningError(gt`Enter wake-up time as HH:MM.`);
+      return;
+    }
+    const reserveTrimmed = morningReserveDraft.trim();
+    const parsedReserve = reserveTrimmed ? parseUniversalGoalMorningReserve(reserveTrimmed) : null;
+    if (reserveTrimmed && parsedReserve === null) {
+      setMorningError(gt`Enter a reserve percentage from 0 to 100.`);
+      return;
+    }
+    const effectiveWake =
+      normalizedWake ?? (parsedReserve !== null ? DEFAULT_UNIVERSAL_GOAL_WAKE_UP_TIME : null);
+    const control = formatUniversalGoalMorningControl(effectiveWake, parsedReserve);
+    if (!control) {
+      setMorningError(gt`Enter wake-up time as HH:MM and reserve from 0 to 100.`);
+      return;
+    }
+    setMorningError("");
+    void change(control);
+  }
 
   async function change(universalGoalControl: string) {
     setPending(true);
@@ -58,6 +97,7 @@ export function UniversalGoalCard(props: {
       <View className="flex-row items-center justify-between gap-2">
         <Text numberOfLines={1} className="min-w-0 flex-1 text-xs font-t3-medium text-foreground">
           {gt`Universal goal`} · {goal.status} · {goal.strategy} · {goal.turns}/{maxTurns}
+          {morningSummary ? ` · ${morningSummary}` : ""}
         </Text>
         <Text numberOfLines={1} className="text-xs text-foreground-muted">
           {modelSummary}
@@ -95,6 +135,9 @@ export function UniversalGoalCard(props: {
           onPress={() => {
             setObjectiveDraft(goal.objective);
             setCriteriaDraft(goal.criteria);
+            setWakeUpDraft(goal.wakeUpTime ?? "");
+            setMorningReserveDraft(goal.morningReserve == null ? "" : String(goal.morningReserve));
+            setMorningError("");
             setSheetOpen(true);
           }}
         />
@@ -162,6 +205,92 @@ export function UniversalGoalCard(props: {
                     />
                   );
                 })}
+              </View>
+            </ListSection>
+            <ListSection title={gt`Morning reserve`} problem={morningError || undefined}>
+              <View className="gap-3 px-4 py-3">
+                <View className="gap-2">
+                  <Text className="text-xs font-t3-medium text-foreground-muted">
+                    {gt`Wake-up time`}
+                  </Text>
+                  <TextInput
+                    value={wakeUpDraft}
+                    onChangeText={setWakeUpDraft}
+                    placeholder="08:00"
+                    keyboardType="numbers-and-punctuation"
+                    accessibilityLabel={gt`Wake-up time`}
+                    className="rounded-lg border border-border px-3 py-2 text-foreground"
+                  />
+                  <View className="flex-row flex-wrap gap-2">
+                    {WAKE_TIME_PRESETS.map((preset) => (
+                      <Button
+                        key={preset}
+                        size="compact"
+                        tone={wakeUpDraft.trim() === preset ? "primary" : "secondary"}
+                        label={preset}
+                        disabled={!canOperate || pending}
+                        onPress={() => {
+                          setWakeUpDraft(preset);
+                          setMorningError("");
+                        }}
+                      />
+                    ))}
+                  </View>
+                </View>
+                <View className="gap-2">
+                  <Text className="text-xs font-t3-medium text-foreground-muted">
+                    {gt`Morning reserve %`}
+                  </Text>
+                  <TextInput
+                    value={morningReserveDraft}
+                    onChangeText={setMorningReserveDraft}
+                    placeholder={String(DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE)}
+                    keyboardType="decimal-pad"
+                    accessibilityLabel={gt`Morning reserve %`}
+                    className="rounded-lg border border-border px-3 py-2 text-foreground"
+                  />
+                  <View className="flex-row flex-wrap gap-2">
+                    {MORNING_RESERVE_PRESETS.map((preset) => (
+                      <Button
+                        key={preset}
+                        size="compact"
+                        tone={
+                          morningReserveDraft.trim() === String(preset) ? "primary" : "secondary"
+                        }
+                        label={`${preset}%`}
+                        disabled={!canOperate || pending}
+                        onPress={() => {
+                          setMorningReserveDraft(String(preset));
+                          if (!wakeUpDraft.trim()) {
+                            setWakeUpDraft(DEFAULT_UNIVERSAL_GOAL_WAKE_UP_TIME);
+                          }
+                          setMorningError("");
+                        }}
+                      />
+                    ))}
+                  </View>
+                </View>
+                <View className="flex-row flex-wrap gap-2">
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    label={gt`Save`}
+                    disabled={!canOperate || pending}
+                    onPress={saveMorningReserve}
+                  />
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={gt`Clear`}
+                    disabled={!canOperate || pending}
+                    onPress={() => {
+                      setWakeUpDraft("");
+                      setMorningReserveDraft("");
+                      setMorningError("");
+                      void change("morning off");
+                    }}
+                  />
+                </View>
               </View>
             </ListSection>
             <ListSection title={gt`Deadline`}>

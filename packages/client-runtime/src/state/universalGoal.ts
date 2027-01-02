@@ -24,7 +24,221 @@ export const UNIVERSAL_GOAL_MODEL_ALIASES = [
 
 export type UniversalGoalModelAlias = (typeof UNIVERSAL_GOAL_MODEL_ALIASES)[number];
 
+export const DEFAULT_UNIVERSAL_GOAL_WAKE_UP_TIME = "08:00";
+export const DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE = 50;
+export const UNIVERSAL_GOAL_AUTO_MODELS: ReadonlyArray<string> = [
+  "astra",
+  "neon",
+  "carbon",
+  "deepseek",
+  "qwen",
+];
+export const UNIVERSAL_GOAL_CONTROL_VERBS: ReadonlySet<string> = new Set([
+  "pause",
+  "resume",
+  "retry",
+  "edit",
+  "criteria",
+  "strategy",
+  "models",
+  "until",
+  "reserve",
+  "max-turns",
+  "credits",
+  "wake",
+  "morning",
+  "cancel",
+  "clear",
+]);
+
+export interface UniversalGoalComposerDraft {
+  readonly enabled: boolean;
+  readonly startPaused: boolean;
+  readonly strategy: UniversalGoalStrategy;
+  readonly models: ReadonlyArray<string>;
+  readonly wakeUpTime: string | null;
+  readonly morningReserve: number | null;
+  readonly weeklyReserve: number | null;
+  readonly sessionReserve: number | null;
+  readonly deadline: string;
+  readonly maxTurns: number;
+  readonly allowCredits: boolean;
+  readonly criteria: string;
+}
+
 const DEFAULT_UNIVERSAL_GOAL_MAX_TURNS = 40;
+
+export function createDefaultUniversalGoalComposerDraft(): UniversalGoalComposerDraft {
+  return {
+    enabled: false,
+    startPaused: false,
+    strategy: "balanced",
+    models: ["current"],
+    wakeUpTime: null,
+    morningReserve: null,
+    weeklyReserve: null,
+    sessionReserve: null,
+    deadline: "",
+    maxTurns: DEFAULT_UNIVERSAL_GOAL_MAX_TURNS,
+    allowCredits: false,
+    criteria: "",
+  };
+}
+
+export function normalizeUniversalGoalClockTime(value: string): string | null {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
+  if (!match) return null;
+  return `${match[1]!.padStart(2, "0")}:${match[2]!}`;
+}
+
+export function parseUniversalGoalMorningReserve(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) return null;
+  return parsed;
+}
+
+export function parseUniversalGoalReserveInput(
+  value: string,
+): { readonly weekly: number | null; readonly session: number | null } | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === "default") {
+    return { weekly: null, session: null };
+  }
+  const parts = trimmed.split(/[\s,]+/).filter(Boolean);
+  if (parts.length !== 2) return null;
+  const weekly = Number(parts[0]);
+  const session = Number(parts[1]);
+  if (
+    !Number.isFinite(weekly) ||
+    !Number.isFinite(session) ||
+    weekly < 0 ||
+    weekly > 100 ||
+    session < 0 ||
+    session > 100
+  ) {
+    return null;
+  }
+  return { weekly, session };
+}
+
+export function formatUniversalGoalMorningSummary(
+  goal: Pick<UniversalGoal, "wakeUpTime" | "morningReserve">,
+): string | null {
+  const wake = goal.wakeUpTime?.trim();
+  if (!wake) return null;
+  return `${wake} · ${goal.morningReserve ?? DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE}%`;
+}
+
+export function formatUniversalGoalMorningControl(
+  wakeUpTime: string | null,
+  morningReserve: number | null,
+): string | null {
+  if (wakeUpTime === null) return "morning off";
+  const normalized = normalizeUniversalGoalClockTime(wakeUpTime);
+  if (!normalized) return null;
+  const reserve = morningReserve ?? DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE;
+  if (!Number.isFinite(reserve) || reserve < 0 || reserve > 100) return null;
+  return `morning ${normalized} ${reserve}`;
+}
+
+export function isAutoUniversalGoalModels(models: ReadonlyArray<string>): boolean {
+  if (models.length !== UNIVERSAL_GOAL_AUTO_MODELS.length) return false;
+  const set = new Set(models);
+  return (
+    set.size === UNIVERSAL_GOAL_AUTO_MODELS.length &&
+    UNIVERSAL_GOAL_AUTO_MODELS.every((entry) => set.has(entry))
+  );
+}
+
+export function normalizeUniversalGoalDeadlineFlag(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const rel = /^\+(?:(\d+)h)?(?:(\d+)m)?$/i.exec(trimmed);
+  if (rel && (rel[1] || rel[2])) return trimmed;
+  if (/^([01]?\d|2[0-3]):([0-5]\d)$/.test(trimmed)) return trimmed;
+  if (/(?:Z|[+-]\d\d:\d\d)$/i.test(trimmed)) return trimmed;
+  const parsed = DateTime.makeZoned(trimmed, {
+    timeZone: DateTime.zoneMakeLocal(),
+    adjustForTimeZone: true,
+  });
+  return Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : null;
+}
+
+export function buildUniversalGoalStartFlags(
+  draft: UniversalGoalComposerDraft,
+): ReadonlyArray<string> {
+  const flags: string[] = [];
+  if (draft.startPaused) flags.push("--paused");
+  if (draft.strategy !== "balanced") flags.push("--strategy", draft.strategy);
+  if (isAutoUniversalGoalModels(draft.models)) {
+    flags.push("--auto");
+  } else if (
+    draft.models.length > 0 &&
+    !(draft.models.length === 1 && draft.models[0] === "current")
+  ) {
+    flags.push("--models", draft.models.join(","));
+  }
+  if (draft.wakeUpTime) {
+    const clock = normalizeUniversalGoalClockTime(draft.wakeUpTime);
+    if (clock) {
+      flags.push(
+        "--wake",
+        clock,
+        "--morning-reserve",
+        String(draft.morningReserve ?? DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE),
+      );
+    }
+  }
+  if (draft.weeklyReserve !== null && draft.sessionReserve !== null) {
+    flags.push("--reserve", `${draft.weeklyReserve},${draft.sessionReserve}`);
+  }
+  const deadline = normalizeUniversalGoalDeadlineFlag(draft.deadline);
+  if (deadline !== null) flags.push("--until", deadline);
+  if (
+    draft.maxTurns !== DEFAULT_UNIVERSAL_GOAL_MAX_TURNS &&
+    Number.isInteger(draft.maxTurns) &&
+    draft.maxTurns >= 1 &&
+    draft.maxTurns <= 200
+  ) {
+    flags.push("--max-turns", String(draft.maxTurns));
+  }
+  if (draft.allowCredits) flags.push("--credits");
+  const criteria = draft.criteria.trim();
+  if (criteria) flags.push("--criteria", JSON.stringify(criteria));
+  return flags;
+}
+
+export function applyUniversalGoalComposerDraft(
+  text: string,
+  draft: UniversalGoalComposerDraft | null | undefined,
+): string {
+  if (!draft?.enabled) return text;
+  const trimmed = text.trim();
+  if (!trimmed) return text;
+  if (/^\/t3goal(?:\s|$)/.test(trimmed)) {
+    const rest = trimmed.slice(7).trim();
+    const firstToken = rest.split(/\s+/)[0] ?? "";
+    if (!rest || UNIVERSAL_GOAL_CONTROL_VERBS.has(firstToken)) return text;
+    const flags = buildUniversalGoalStartFlags(draft);
+    return flags.length > 0 ? `/t3goal ${flags.join(" ")} ${rest}` : trimmed;
+  }
+  const flags = buildUniversalGoalStartFlags(draft);
+  return flags.length > 0 ? `/t3goal ${flags.join(" ")} ${trimmed}` : `/t3goal ${trimmed}`;
+}
+
+export function formatUniversalGoalComposerBadge(draft: UniversalGoalComposerDraft): string | null {
+  if (!draft.enabled) return null;
+  const parts: string[] = [];
+  if (draft.startPaused) parts.push("Paused");
+  else if (isAutoUniversalGoalModels(draft.models)) parts.push("Auto");
+  if (draft.wakeUpTime) {
+    const clock = normalizeUniversalGoalClockTime(draft.wakeUpTime);
+    if (clock) parts.push(clock);
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
 export function hasActiveThreadGoal(thread: {
   readonly goal?: { readonly status?: string } | null | undefined;

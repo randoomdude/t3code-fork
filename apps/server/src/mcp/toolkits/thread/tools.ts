@@ -297,7 +297,7 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
 const UniversalGoalTool = Tool.make("t3_universal_goal", {
   ...commandTool,
   description:
-    "Read or update a thread's server-managed Universal Goal. Omit `threadId` for this thread. `get` reads the current goal state. `control` applies a `/t3goal` control string (objective, `--auto ...`, `pause`, `resume`, `retry`, `strategy ...`, `models ...`, `reserve ...`, `until ...`, `criteria ...`, `credits on|off`, `max-turns ...`, `cancel`).",
+    'Read or update a thread\'s server-managed Universal Goal. Omit `threadId` for this thread. Use `get` to read it or `control` with the text after `/t3goal`. Start with optional flags before the objective (`--paused`, `--auto`, `--models astra,deepseek`, `--strategy balanced`, `--reserve weekly,session` in percent, `--wake HH:MM` in server local time, `--morning-reserve 0-100`, `--until +4h`, `--max-turns 1-200`, `--credits`, `--criteria "completion criteria"`). Update with `pause`, `resume`, `retry`, `edit ...`, `strategy ...`, `models ...`, `reserve ...`, `wake HH:MM [percent]`, `morning [HH:MM] percent`, `wake off`, `until ...`, `criteria ...`, `credits on|off`, `max-turns ...` or `cancel`.',
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),

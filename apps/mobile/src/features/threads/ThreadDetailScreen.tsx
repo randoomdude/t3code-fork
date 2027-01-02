@@ -2374,6 +2374,7 @@ function ThreadDetailBody(
                             }
                           : {})}
                         allowUniversalGoal={isListedThreadLineage(props.selectedThread.lineage)}
+                        universalGoal={props.selectedThread.universalGoal ?? null}
                         offersSideChat={props.offersSideChat && canRunThreadCommand}
                         serverConfig={props.serverConfig}
                         queueCount={props.selectedThreadQueueCount}

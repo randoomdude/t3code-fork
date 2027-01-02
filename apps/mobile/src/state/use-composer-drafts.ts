@@ -57,7 +57,11 @@ import {
   readSavedDrafts,
   UnreadableSavedDraft,
 } from "@t3tools/client-runtime/state/saved-drafts";
-import { goalReplacedExhaustedAccount } from "@t3tools/client-runtime/state/universal-goal";
+import {
+  createDefaultUniversalGoalComposerDraft,
+  goalReplacedExhaustedAccount,
+  type UniversalGoalComposerDraft,
+} from "@t3tools/client-runtime/state/universal-goal";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { draftModelPickMatchesThread } from "@t3tools/shared/model";
 
@@ -1922,6 +1926,62 @@ export function setFreshSessionPending(draftKey: string, pending: boolean): void
 
 export function isFreshSessionPending(draftKey: string): boolean {
   return getComposerDraftSnapshot(draftKey).freshContext === true;
+}
+
+const DEFAULT_UNIVERSAL_GOAL_COMPOSER_DRAFT = createDefaultUniversalGoalComposerDraft();
+
+export interface UniversalGoalComposerDraftEntry {
+  readonly revision: number;
+  readonly draft: UniversalGoalComposerDraft;
+}
+
+let lastUniversalGoalComposerDraftRevision = 0;
+
+const universalGoalComposerDraftsAtom = Atom.make<
+  Readonly<Record<string, UniversalGoalComposerDraftEntry>>
+>({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:universal-goal-composer-drafts"));
+
+const universalGoalComposerDraftAtom = Atom.family((draftKey: string) =>
+  Atom.make(
+    (get) =>
+      get(universalGoalComposerDraftsAtom)[draftKey]?.draft ??
+      DEFAULT_UNIVERSAL_GOAL_COMPOSER_DRAFT,
+  ),
+);
+
+export function useUniversalGoalComposerDraft(draftKey: string): UniversalGoalComposerDraft {
+  return useAtomValue(universalGoalComposerDraftAtom(draftKey));
+}
+
+export function readUniversalGoalComposerDraftEntry(
+  draftKey: string,
+): UniversalGoalComposerDraftEntry | undefined {
+  return appAtomRegistry.get(universalGoalComposerDraftsAtom)[draftKey];
+}
+
+export function updateUniversalGoalComposerDraft(
+  draftKey: string,
+  updater: (current: UniversalGoalComposerDraft) => UniversalGoalComposerDraft,
+): void {
+  const current = appAtomRegistry.get(universalGoalComposerDraftsAtom);
+  const existing = current[draftKey]?.draft ?? DEFAULT_UNIVERSAL_GOAL_COMPOSER_DRAFT;
+  const next = updater(existing);
+  if (Object.is(next, existing)) return;
+  lastUniversalGoalComposerDraftRevision += 1;
+  appAtomRegistry.set(universalGoalComposerDraftsAtom, {
+    ...current,
+    [draftKey]: { revision: lastUniversalGoalComposerDraftRevision, draft: next },
+  });
+}
+
+export function clearUniversalGoalComposerDraft(draftKey: string, expectedRevision?: number): void {
+  const current = appAtomRegistry.get(universalGoalComposerDraftsAtom);
+  const existing = current[draftKey];
+  if (!existing) return;
+  if (expectedRevision !== undefined && existing.revision !== expectedRevision) return;
+  const next = { ...current };
+  delete next[draftKey];
+  appAtomRegistry.set(universalGoalComposerDraftsAtom, next);
 }
 
 export function subscribeComposerDraftModelReconciliation(input: {

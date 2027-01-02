@@ -9,6 +9,9 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 const hour = 3_600_000;
+const OVERNIGHT_WINDOW_MS = 14 * hour;
+const DEFAULT_WAKE_UP_TIME = "08:00";
+const DEFAULT_MORNING_RESERVE = 50;
 const maxRelativeDeadlineMs = 30 * 24 * hour;
 const defaultMaxTurns = 40;
 type PositiveIntValue = typeof PositiveInt.Type;
@@ -23,38 +26,74 @@ const presets = {
 } as const;
 
 const aliases = ["current", "astra", "neon", "carbon", "deepseek", "qwen"] as const;
+const invalidModels = "Choose current, astra, neon, carbon, deepseek, qwen or provider/model.";
+const invalidReserves = "Enter weekly and session reserves in percent.";
+const clearValue = /^(?:none|off|clear)$/i;
 
 function isValidGoalModelEntry(name: string): boolean {
   return (aliases as ReadonlyArray<string>).includes(name) || explicitModelPattern.test(name);
 }
 
+function normalizeClockTime(value: string): string | undefined {
+  return /^([01]?\d|2[0-3]):([0-5]\d)$/.test(value) ? value.padStart(5, "0") : undefined;
+}
+
+function nextLocalClockTimeMs(clock: string, now: number): number | undefined {
+  const normalized = normalizeClockTime(clock);
+  if (!normalized) return undefined;
+  const [h, m] = normalized.split(":");
+  const localNow = DateTime.setZone(DateTime.makeUnsafe(now), DateTime.zoneMakeLocal());
+  let target = DateTime.setParts(localNow, {
+    hour: Number(h),
+    minute: Number(m),
+    second: 0,
+    millisecond: 0,
+  });
+  if (DateTime.toEpochMillis(target) <= now) {
+    target = DateTime.add(target, { days: 1 });
+  }
+  return DateTime.toEpochMillis(target);
+}
+
+function parsePercent(value: string): number | undefined {
+  if (!value.trim()) return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : undefined;
+}
+
+function parseFlagStringValue(input: string): readonly [string, string] | undefined {
+  if (!input.startsWith('"')) {
+    const token = /^\S+/.exec(input)?.[0];
+    return token ? [token, input.slice(token.length).trim()] : undefined;
+  }
+  for (let i = 1; i < input.length; i++) {
+    if (input[i] === "\\") {
+      i++;
+    } else if (input[i] === '"') {
+      try {
+        const decoded: string = JSON.parse(input.slice(0, i + 1));
+        return [decoded, input.slice(i + 1).trim()];
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
 function parseDeadline(value: string, now: number): number | null | undefined {
   const trimmed = value.trim();
-  if (/^(?:none|off|clear)$/i.test(trimmed)) return null;
+  if (clearValue.test(trimmed)) return null;
   const rel = /^\+(?:(\d+)h)?(?:(\d+)m)?$/i.exec(trimmed);
   if (rel && (rel[1] || rel[2])) {
     const ms = Number(rel[1] ?? 0) * hour + Number(rel[2] ?? 0) * 60_000;
     return ms > 0 && ms <= maxRelativeDeadlineMs ? now + ms : undefined;
   }
-  const clock = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
-  if (clock) {
-    const localNow = DateTime.setZone(DateTime.makeUnsafe(now), DateTime.zoneMakeLocal());
-    let target = DateTime.setParts(localNow, {
-      hour: Number(clock[1]),
-      minute: Number(clock[2]),
-      second: 0,
-      millisecond: 0,
-    });
-    if (DateTime.toEpochMillis(target) <= now) {
-      target = DateTime.add(target, { days: 1 });
-    }
-    return DateTime.toEpochMillis(target);
-  }
   if (/(?:Z|[+-]\d\d:\d\d)$/i.test(trimmed)) {
     const parsed = Date.parse(trimmed);
     return Number.isFinite(parsed) && parsed > now ? parsed : undefined;
   }
-  return undefined;
+  return nextLocalClockTimeMs(trimmed, now);
 }
 
 function parseMaxTurns(value: string): PositiveIntValue | undefined {
@@ -63,33 +102,30 @@ function parseMaxTurns(value: string): PositiveIntValue | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 200 ? PositiveInt.make(n) : undefined;
 }
 
-function parseStartFlags(
-  input: string,
-  now: number,
-):
-  | {
-      readonly auto: boolean;
-      readonly strategy: UniversalGoalStrategy;
-      readonly deadline: number | null;
-      readonly allowCredits: boolean;
-      readonly maxTurns: PositiveIntValue;
-      readonly objective: string;
-    }
-  | string {
+function parseStartFlags(input: string, now: number) {
   let rest = input.trim();
-  let auto = false;
+  let startPaused = false;
+  let criteria = "";
+  let selectedModels = ["current"];
+  let weeklyReserve: number | null = null;
+  let sessionReserve: number | null = null;
+  let wakeUpTime: string | null = null;
+  let morningReserve: number | null = null;
   let strategy: UniversalGoalStrategy = "balanced";
   let deadline: number | null = null;
   let allowCredits = false;
   let maxTurns = PositiveInt.make(defaultMaxTurns);
 
   while (rest.startsWith("--")) {
-    const match = /^(--\S+)(?:\s+([\s\S]*))?$/.exec(rest);
-    if (!match) break;
-    const flag = match[1]!;
-    const afterFlag = (match[2] ?? "").trim();
+    const flag = /^\S+/.exec(rest)![0];
+    const afterFlag = rest.slice(flag.length).trim();
     if (flag === "--auto") {
-      auto = true;
+      selectedModels = aliases.slice(1);
+      rest = afterFlag;
+      continue;
+    }
+    if (flag === "--paused") {
+      startPaused = true;
       rest = afterFlag;
       continue;
     }
@@ -98,35 +134,77 @@ function parseStartFlags(
       rest = afterFlag;
       continue;
     }
-    if (flag === "--strategy") {
-      const next = /^(\S+)(?:\s+([\s\S]*))?$/.exec(afterFlag);
-      if (!next || !Object.hasOwn(presets, next[1]!))
-        return "Choose economy, conservative, balanced, aggressive or maximum.";
-      strategy = next[1] as UniversalGoalStrategy;
-      rest = (next[2] ?? "").trim();
+    if (flag === "--criteria") {
+      const parsed = parseFlagStringValue(afterFlag);
+      if (!parsed) return "Supply completion criteria after --criteria.";
+      [criteria, rest] = parsed;
       continue;
     }
-    if (flag === "--until") {
-      const next = /^(\S+)(?:\s+([\s\S]*))?$/.exec(afterFlag);
-      const parsed = next ? parseDeadline(next[1]!, now) : undefined;
-      if (!next || parsed === undefined)
+
+    const value = /^\S+/.exec(afterFlag)?.[0] ?? "";
+    if (flag === "--strategy") {
+      if (!Object.hasOwn(presets, value))
+        return "Choose economy, conservative, balanced, aggressive or maximum.";
+      strategy = value as UniversalGoalStrategy;
+    } else if (flag === "--models") {
+      selectedModels = [...new Set(value.split(","))];
+      if (!value || !selectedModels.every(isValidGoalModelEntry)) return invalidModels;
+    } else if (flag === "--reserve") {
+      if (value === "default") {
+        weeklyReserve = null;
+        sessionReserve = null;
+      } else {
+        const parts = value.split(",");
+        const [weekly, session] = parts.map(parsePercent);
+        if (parts.length !== 2 || weekly === undefined || session === undefined)
+          return invalidReserves;
+        weeklyReserve = weekly;
+        sessionReserve = session;
+      }
+    } else if (flag === "--wake" || flag === "--wake-up" || flag === "--morning-reserve") {
+      if (clearValue.test(value)) {
+        wakeUpTime = null;
+        morningReserve = null;
+      } else if (flag === "--morning-reserve") {
+        const pct = parsePercent(value);
+        if (pct === undefined) return "Enter a morning reserve percent from 0 to 100.";
+        morningReserve = pct;
+        wakeUpTime ??= DEFAULT_WAKE_UP_TIME;
+      } else {
+        const clock = normalizeClockTime(value);
+        if (!clock) return "Use off or a 24-hour HH:MM wake-up time.";
+        wakeUpTime = clock;
+      }
+    } else if (flag === "--until") {
+      const parsed = parseDeadline(value, now);
+      if (parsed === undefined)
         return "Use none, +4h, +90m, HH:MM, or a future ISO timestamp with time zone.";
       deadline = parsed;
-      rest = (next[2] ?? "").trim();
-      continue;
-    }
-    if (flag === "--max-turns") {
-      const next = /^(\S+)(?:\s+([\s\S]*))?$/.exec(afterFlag);
-      const parsed = next ? parseMaxTurns(next[1]!) : undefined;
-      if (!next || parsed === undefined) return "Enter a max-turns integer from 1 to 200.";
+    } else if (flag === "--max-turns") {
+      const parsed = parseMaxTurns(value);
+      if (parsed === undefined) return "Enter a max-turns integer from 1 to 200.";
       maxTurns = parsed;
-      rest = (next[2] ?? "").trim();
-      continue;
+    } else {
+      break;
     }
-    break;
+    rest = afterFlag.slice(value.length).trim();
   }
+  if (wakeUpTime !== null && morningReserve === null) morningReserve = DEFAULT_MORNING_RESERVE;
 
-  return { auto, strategy, deadline, allowCredits, maxTurns, objective: rest };
+  return {
+    startPaused,
+    criteria,
+    models: selectedModels,
+    weeklyReserve,
+    sessionReserve,
+    wakeUpTime,
+    morningReserve,
+    strategy,
+    deadline,
+    allowCredits,
+    maxTurns,
+    objective: rest,
+  };
 }
 
 export function goalControl(
@@ -150,6 +228,8 @@ export function goalControl(
       "models",
       "until",
       "reserve",
+      "wake",
+      "morning",
       "criteria",
       "credits",
       "max-turns",
@@ -162,10 +242,10 @@ export function goalControl(
     return {
       revision,
       objective: parsed.objective,
-      criteria: "",
+      criteria: parsed.criteria,
       strategy: parsed.strategy,
-      status: "active",
-      reason: "Ready",
+      status: parsed.startPaused ? "paused" : "active",
+      reason: parsed.startPaused ? "Paused before start" : "Ready",
       progress: "",
       next: "",
       deadline: parsed.deadline,
@@ -173,11 +253,13 @@ export function goalControl(
       maxTurns: parsed.maxTurns,
       stalls: 0,
       pendingRun: null,
-      models: parsed.auto ? aliases.slice(1) : ["current"],
+      models: parsed.models,
       lastModel: null,
       allowCredits: parsed.allowCredits,
-      weeklyReserve: null,
-      sessionReserve: null,
+      weeklyReserve: parsed.weeklyReserve,
+      sessionReserve: parsed.sessionReserve,
+      wakeUpTime: parsed.wakeUpTime,
+      morningReserve: parsed.morningReserve,
       cooldowns: {},
     };
   }
@@ -228,17 +310,43 @@ export function goalControl(
     }
     case "reserve": {
       if (value === "default") return { ...goal, weeklyReserve: null, sessionReserve: null };
-      const numbers = value.split(/\s+/).map(Number);
-      if (numbers.length !== 2 || !numbers.every((n) => Number.isFinite(n) && n >= 0 && n <= 100))
-        return "Enter weekly and session reserves in percent.";
-      return { ...goal, weeklyReserve: numbers[0]!, sessionReserve: numbers[1]! };
+      const parts = value.split(/\s+/);
+      const [weeklyReserve, sessionReserve] = parts.map(parsePercent);
+      if (parts.length !== 2 || weeklyReserve === undefined || sessionReserve === undefined)
+        return invalidReserves;
+      return { ...goal, weeklyReserve, sessionReserve };
+    }
+    case "wake":
+    case "morning": {
+      if (clearValue.test(value)) return { ...goal, wakeUpTime: null, morningReserve: null };
+      const tokens = value.split(/\s+/);
+      if (verb === "morning" && tokens.length === 1) {
+        const pct = parsePercent(tokens[0]!);
+        if (pct !== undefined)
+          return {
+            ...goal,
+            wakeUpTime: goal.wakeUpTime ?? DEFAULT_WAKE_UP_TIME,
+            morningReserve: pct,
+          };
+      }
+      const clock = normalizeClockTime(tokens[0]!);
+      const pct = tokens[1] !== undefined ? parsePercent(tokens[1]) : undefined;
+      if (clock && (tokens.length === 1 || (tokens.length === 2 && pct !== undefined))) {
+        return {
+          ...goal,
+          wakeUpTime: clock,
+          morningReserve: pct ?? goal.morningReserve ?? DEFAULT_MORNING_RESERVE,
+        };
+      }
+      return verb === "wake"
+        ? "Use wake off or wake HH:MM [morning-reserve-%]."
+        : "Use morning off, morning <0-100>, or morning <HH:MM> <0-100>.";
     }
     default: {
-      if (!value) return "Choose current, astra, neon, carbon, deepseek, qwen or provider/model.";
       const selected = [...new Set(value.split(/[,\s]+/).filter(Boolean))];
       return selected.length > 0 && selected.every(isValidGoalModelEntry)
         ? { ...goal, models: selected }
-        : "Choose current, astra, neon, carbon, deepseek, qwen or provider/model.";
+        : invalidModels;
     }
   }
 }
@@ -434,11 +542,20 @@ export function chooseGoalModel(
           ? sessionDuration
           : Number.NaN;
       if (!(weekLeft > 0 && sessionLeft > 0)) continue;
-      const effectiveWeeklyReserve = goal.weeklyReserve ?? weekly;
-      // Only skip the session reserve when a fixed deadline precedes the next session reset.
+      const nextWakeMs = goal.wakeUpTime ? nextLocalClockTimeMs(goal.wakeUpTime, now) : undefined;
+      const inPreWakeWindow = nextWakeMs !== undefined && nextWakeMs - now <= OVERNIGHT_WINDOW_MS;
+      const sessionResetMs = now + sessionLeft;
+      const weekResetMs = now + weekLeft;
+      const morningReserveTarget = goal.morningReserve ?? DEFAULT_MORNING_RESERVE;
+      const effectiveWeeklyReserve =
+        goal.weeklyReserve ?? (inPreWakeWindow && weekResetMs <= nextWakeMs ? 0 : weekly);
       const effectiveSessionReserve =
         goal.sessionReserve ??
-        (goal.deadline !== null && now + sessionLeft <= goal.deadline ? 0 : session);
+        (nextWakeMs !== undefined && sessionResetMs > nextWakeMs
+          ? morningReserveTarget
+          : inPreWakeWindow || (goal.deadline !== null && sessionResetMs <= goal.deadline)
+            ? 0
+            : session);
       const weekSpendable = Math.max(0, 100 - effectiveWeeklyReserve);
       const sessionSpendable = Math.max(0, 100 - effectiveSessionReserve);
       const weekBudget = 100 - week.usedPercent - effectiveWeeklyReserve;
@@ -449,11 +566,16 @@ export function chooseGoalModel(
         sessionBudget - sessionSpendable * Math.min(1, sessionLeft / sessionDuration);
       if (goal.strategy === "conservative" && weekPace < -15) continue;
       if (goal.strategy === "economy" && weekPace < 0) continue;
+      const expiringSessionBonus =
+        inPreWakeWindow && sessionResetMs <= nextWakeMs
+          ? Math.min(20, (sessionBudget * hour) / Math.max(hour, sessionLeft))
+          : 0;
       score +=
         30 +
         weekPace +
         sessionPace * 0.24 +
-        Math.min(35, (weekBudget * hour) / Math.max(hour, weekLeft));
+        Math.min(35, (weekBudget * hour) / Math.max(hour, weekLeft)) +
+        expiringSessionBonus;
     }
     if (!best || score > best.score) best = { selection, score };
   }

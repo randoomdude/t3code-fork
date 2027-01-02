@@ -1557,6 +1557,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           </View>
         ) : (
           <Composer
+            allowGoal={Boolean(
+              canOperate &&
+              shell &&
+              isListedThreadLineage(shell.lineage) &&
+              !inspectorPreview &&
+              !shell.universalGoal,
+            )}
             threadRef={threadRef}
             bottomInset={bottomInset}
             workspaceMissing={missingWorkspace !== null}

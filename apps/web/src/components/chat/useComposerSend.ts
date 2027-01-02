@@ -10,6 +10,11 @@ import {
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
+  clearUniversalGoalComposerDraft,
+  readUniversalGoalComposerDraftEntry,
+} from "./universalGoalDraftStore";
+import { applyUniversalGoalComposerDraft } from "@t3tools/client-runtime/state/universal-goal";
+import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
   shouldDockDraftHeroForSubmission,
@@ -37,6 +42,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
@@ -282,6 +288,8 @@ interface ComposerSendInput {
   readonly panelAnimationsActive: boolean;
   readonly panelAnimationDurationMs: number;
   readonly keepFullHistory: boolean;
+  readonly allowUniversalGoal: boolean;
+  readonly activeUniversalGoal: UniversalGoal | null;
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly onForkLatest: ForkLatest | undefined;
@@ -384,6 +392,8 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
+    allowUniversalGoal,
+    activeUniversalGoal,
     freshSessionAvailable,
     onForkLatest,
     resumeCompactionTokens,
@@ -1093,6 +1103,26 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
+    const armedGoalEntry =
+      allowUniversalGoal &&
+      !activeUniversalGoal &&
+      multipleModelSelections === null &&
+      !queuedRunEdit.isEditing
+        ? readUniversalGoalComposerDraftEntry(routeThreadKey)
+        : undefined;
+    const armedGoalDraft = armedGoalEntry?.draft.enabled ? armedGoalEntry.draft : undefined;
+    if (
+      armedGoalDraft &&
+      (composerAttachmentsSnapshot.length > 0 || composerFilesSnapshot.length > 0)
+    ) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Remove attachments before starting a Universal Goal.")),
+        }),
+      );
+      return;
+    }
     let projectIsGitRepo = knownIsGitRepo;
     if (
       knownIsGitRepo === undefined &&
@@ -1229,13 +1259,15 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    const outgoingMessageText = formatOutgoingPrompt({
-      provider: ctxSelectedProvider,
-      model: ctxSelectedModel,
-      models: ctxSelectedProviderModels,
-      effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-    });
+    const outgoingMessageText = armedGoalDraft
+      ? applyUniversalGoalComposerDraft(messageTextForSend, armedGoalDraft)
+      : formatOutgoingPrompt({
+          provider: ctxSelectedProvider,
+          model: ctxSelectedModel,
+          models: ctxSelectedProviderModels,
+          effort: ctxSelectedPromptEffort,
+          text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+        });
     if (
       isCurrentRouteThread() &&
       composerRef.current?.validateProviderInput(outgoingMessageText) === false
@@ -1808,6 +1840,9 @@ export function useComposerSend(input: ComposerSendInput) {
         // Like the fresh-session arm, a toggle made during this send belongs to the next message.
         if (keepFullHistory) setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (armedGoalEntry && armedGoalDraft) {
+          clearUniversalGoalComposerDraft(routeThreadKey, armedGoalEntry.revision);
+        }
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);

@@ -179,6 +179,7 @@ import { showAlert } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
 import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
 import { confirmSecurePaste, storePastedKeys } from "./composerSecret.ts";
+import { GoalSetup } from "./UniversalGoalCard.tsx";
 import { openComposerSecretSheet } from "./ComposerSecretSheet.tsx";
 import { fillPendingSecretRequest } from "./AgentRequestCards.tsx";
 import {
@@ -607,6 +608,7 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
 /** The thread's glass composer: a growing multi-line draft, dictation and send. */
 export const Composer = memo(function Composer(props: {
   readonly threadRef: ScopedThreadRef;
+  readonly allowGoal?: boolean;
   readonly bottomInset: number;
   /**
    * Sends somewhere other than the thread (a new-thread draft); resolves an error or null. The
@@ -1202,7 +1204,14 @@ export const Composer = memo(function Composer(props: {
   const canSendDictation =
     sendOpen && (recording || (transcribing && !dictation.rawAudio)) && !dictation.sendQueued;
   const controls = props.run?.controls;
+  const [goalPicker, setGoalPicker] = useState<string | null>(null);
   const redirectsApproval = (props.run?.approvals.length ?? 0) > 0;
+  const canInsertGoal =
+    (props.allowGoal ?? !!props.onSend) &&
+    queuedEdit === null &&
+    !redirectsApproval &&
+    attachments.length === 0 &&
+    !draft.trimStart().startsWith("/");
   // Local commands never queue or steer.
   const draftRunsLocally = composerRunsDraftLocally({
     text: draft,
@@ -1817,6 +1826,14 @@ export const Composer = memo(function Composer(props: {
       {compactControl}
       {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
       <ModelChip threadRef={props.threadRef} compact={!expanded} />
+      {canInsertGoal ? (
+        <RoundButton
+          icon="target"
+          title={m(msg("Configure Universal Goal"))}
+          filled={goalPicker === draftKey}
+          onPress={() => setGoalPicker(goalPicker === draftKey ? null : draftKey)}
+        />
+      ) : null}
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {dictation.isAvailable || dictating ? (
         <RoundButton
@@ -1921,6 +1938,15 @@ export const Composer = memo(function Composer(props: {
       }}
       layout={outerLayout}
     >
+      {canInsertGoal && goalPicker === draftKey ? (
+        <GoalSetup
+          key={draftKey}
+          insert={(prefix) => {
+            replaceDraft(prefix + draftRef.current);
+            setGoalPicker(null);
+          }}
+        />
+      ) : null}
       <ComposerCommandMenu
         threadRef={props.threadRef}
         draftKey={draftKey}

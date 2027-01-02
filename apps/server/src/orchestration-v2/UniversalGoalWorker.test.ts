@@ -7,7 +7,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2DomainEvent, UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +31,20 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 const nowMs = Date.parse("2026-12-29T12:00:00Z");
 const hour = 3600000;
 const ready = { qwen: false, creditRetry: false };
-const provider = (id: string, model: string, weekly = 15, hours = 20): ServerProvider => ({
+function localClock(ms: number) {
+  const parts = DateTime.toParts(
+    DateTime.setZone(DateTime.makeUnsafe(ms), DateTime.zoneMakeLocal()),
+  );
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
+
+const provider = (
+  id: string,
+  model: string,
+  weekly = 15,
+  hours = 20,
+  session = { used: 20, hours: 1 },
+): ServerProvider => ({
   instanceId: ProviderInstanceId.make(id),
   driver: ProviderDriverKind.make(id),
   enabled: true,
@@ -50,8 +63,8 @@ const provider = (id: string, model: string, weekly = 15, hours = 20): ServerPro
         id: "gemini-5h",
         kind: "session",
         label: "5h",
-        usedPercent: 20,
-        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + hour)),
+        usedPercent: session.used,
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + session.hours * hour)),
       },
       {
         id: "gemini-weekly",
@@ -63,8 +76,13 @@ const provider = (id: string, model: string, weekly = 15, hours = 20): ServerPro
     ],
   },
 });
-const initial = goalControl(null, "--auto Verify tests", CommandId.make("start"), nowMs);
-if (!initial || typeof initial === "string") throw new Error("invalid goal");
+function control(input: string, previous: UniversalGoal | null = null) {
+  const result = goalControl(previous, input, CommandId.make("control"), nowMs);
+  if (!result || typeof result === "string") throw new Error(result ?? "expected a goal");
+  return result;
+}
+
+const initial = control("--auto Verify tests");
 const astra = provider("codex", "gpt-6.3-astra", 80, 100);
 const neon = provider("antigravity", "gemini-pro-orchestrator-neon");
 const current = { instanceId: astra.instanceId, model: astra.models[0]!.slug };
@@ -97,6 +115,53 @@ it("uses only the configured free and healthy local models while subscriptions a
     "opencode_qwen55",
   );
 });
+it("prefers an expiring session overnight and protects the strategy reserve during the day", () => {
+  const before = provider("antigravity", neon.models[0]!.slug, 15, 20, { used: 80, hours: 1 });
+  const after = provider("codex", current.model, 15, 20, { used: 45, hours: 3 });
+  const goal = { ...initial, wakeUpTime: localClock(nowMs + 2 * hour), morningReserve: 50 };
+  const pick = (settings: UniversalGoal) =>
+    chooseGoalModel(settings, current, [after, before], nowMs, ready)?.instanceId;
+  assert.equal(pick(goal), "antigravity");
+  assert.equal(pick({ ...goal, sessionReserve: 20 }), "codex");
+  const expiringOnly = { ...goal, models: ["neon"] };
+  assert.equal(pick({ ...expiringOnly, wakeUpTime: localClock(nowMs + 14 * hour) }), "antigravity");
+  assert.isUndefined(pick({ ...expiringOnly, wakeUpTime: localClock(nowMs + 15 * hour) }));
+});
+
+it("uses weekly quota expiring before wake-up unless an explicit reserve protects it", () => {
+  const before = provider("antigravity", neon.models[0]!.slug, 96, 3);
+  const after = provider("codex", current.model, 40, 5 * 24);
+  const goal = { ...initial, wakeUpTime: localClock(nowMs + 4 * hour) };
+  const pick = (settings: UniversalGoal) =>
+    chooseGoalModel(settings, current, [after, before], nowMs, ready)?.instanceId;
+  assert.equal(pick(initial), "codex");
+  assert.equal(pick(goal), "antigravity");
+  assert.equal(pick({ ...goal, weeklyReserve: 5 }), "codex");
+});
+
+it("protects sessions spanning wake-up even with a deadline and falls back to free work", () => {
+  const goal = {
+    ...initial,
+    wakeUpTime: localClock(nowMs + 2 * hour),
+    morningReserve: 60,
+    deadline: nowMs + 5 * hour,
+  };
+  const codex = provider("codex", current.model, 15, 20, { used: 41, hours: 4 });
+  const gemini = (used: number) =>
+    provider("antigravity", neon.models[0]!.slug, 15, 20, { used, hours: 3 });
+  const free = provider("opencode", "opencode/deepseek-v4.1-flash-free");
+  const pick = (used: number, creditRetry = false, allowCredits = false) =>
+    chooseGoalModel({ ...goal, allowCredits }, current, [codex, gemini(used), free], nowMs, {
+      ...ready,
+      creditRetry,
+    })?.instanceId;
+  assert.equal(pick(39), "antigravity");
+  assert.equal(pick(40), "opencode");
+  assert.equal(pick(39, true), "opencode");
+  assert.equal(pick(39, true, true), "antigravity");
+  assert.equal(pick(40, true, true), "opencode");
+});
+
 it("halts on blockers, missing progress and completion", () => {
   const step = checkpoint(initial, "T3_MORE: tests added | run tests");
   assert.equal(step.next, "run tests");
@@ -108,6 +173,89 @@ it("halts on blockers, missing progress and completion", () => {
     "refactored parser",
   );
   assert.equal(checkpoint(step, "> `T3_DONE: all tests green`").status, "complete");
+});
+
+it("parses quoted criteria and applies start flags from left to right", () => {
+  const clock = localClock(nowMs + 3 * hour);
+  const goal = control(
+    `--auto --paused --models astra,deepseek,astra --wake ${clock} --reserve 10,20 ` +
+      String.raw`--criteria "All \"unit\" tests pass" --morning-reserve 35 Ship it`,
+  );
+  assert.deepEqual(goal.models, ["astra", "deepseek"]);
+  assert.include(goal, {
+    status: "paused",
+    reason: "Paused before start",
+    objective: "Ship it",
+    criteria: 'All "unit" tests pass',
+    weeklyReserve: 10,
+    sessionReserve: 20,
+    wakeUpTime: clock,
+    morningReserve: 35,
+  });
+  const overridden = control(
+    `--models codex/example --auto --reserve 10,20 --reserve default --morning-reserve 0 --wake-up ${clock} --criteria Done Finish`,
+  );
+  assert.deepEqual(overridden.models, initial.models);
+  assert.include(overridden, {
+    weeklyReserve: null,
+    sessionReserve: null,
+    wakeUpTime: clock,
+    morningReserve: 0,
+    criteria: "Done",
+  });
+  assert.include(control(`--wake ${clock} --until ${clock} Finish`), {
+    deadline: nowMs + 3 * hour,
+    morningReserve: 50,
+  });
+  assert.include(control("--morning-reserve 65 Finish"), {
+    wakeUpTime: "08:00",
+    morningReserve: 65,
+  });
+  for (const flag of ["--wake off", "--morning-reserve clear"]) {
+    assert.include(control(`--wake ${clock} --morning-reserve 30 ${flag} Finish`), {
+      wakeUpTime: null,
+      morningReserve: null,
+    });
+  }
+});
+
+it("updates and clears the local wake time and morning reserve together", () => {
+  const clock = localClock(nowMs + 2 * hour);
+  const wake = control("wake 7:05", initial);
+  assert.include(wake, { wakeUpTime: "07:05", morningReserve: 50 });
+  assert.include(control("morning 0", initial), { wakeUpTime: "08:00", morningReserve: 0 });
+  const changed = control("morning 75", wake);
+  assert.include(changed, { wakeUpTime: "07:05", morningReserve: 75 });
+  for (const verb of ["morning", "wake"]) {
+    assert.include(control(`${verb} ${clock}`, changed), { wakeUpTime: clock, morningReserve: 75 });
+    assert.include(control(`${verb} ${clock} 100`, changed), {
+      wakeUpTime: clock,
+      morningReserve: 100,
+    });
+    for (const clear of ["off", "none", "clear"]) {
+      assert.include(control(`${verb} ${clear}`, changed), {
+        wakeUpTime: null,
+        morningReserve: null,
+      });
+    }
+  }
+});
+
+it("rejects malformed goal flags and morning controls", () => {
+  for (const [input, error] of [
+    [
+      "--models astra,unknown Finish",
+      "Choose current, astra, neon, carbon, deepseek, qwen or provider/model.",
+    ],
+    ["--reserve 10, Finish", "Enter weekly and session reserves in percent."],
+    ["--wake 24:00 Finish", "Use off or a 24-hour HH:MM wake-up time."],
+    ["--morning-reserve -1 Finish", "Enter a morning reserve percent from 0 to 100."],
+    ['--criteria "unfinished', "Supply completion criteria after --criteria."],
+    ["wake 8:30 101", "Use wake off or wake HH:MM [morning-reserve-%]."],
+    ["morning 7:60 20", "Use morning off, morning <0-100>, or morning <HH:MM> <0-100>."],
+  ] as const) {
+    assert.equal(goalControl(initial, input, CommandId.make("invalid"), nowMs), error);
+  }
 });
 
 it("defaults to no deadline, parses startup flags and relative deadlines, and fixes pace math", () => {
@@ -249,7 +397,7 @@ it("defaults to no deadline, parses startup flags and relative deadlines, and fi
   assert.deepEqual(retried.cooldowns, {});
 });
 
-it.effect("continues a successful turn, persists checkpoints and stops after completion", () =>
+it.effect("waits for resume, persists checkpoints and stops after completion", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(nowMs);
     const driver = ProviderDriverKind.make("codex");
@@ -316,7 +464,7 @@ it.effect("continues a successful turn, persists checkpoints and stops after com
         commandId: CommandId.make("start-parent"),
         threadId: parentThreadId,
         messageId: MessageId.make("message:start-parent"),
-        text: "/t3goal Verify tests",
+        text: `/t3goal --paused --wake ${localClock(nowMs + 4 * hour)} --morning-reserve 65 Verify tests`,
         attachments: [],
         dispatchMode: { type: "start_immediately" },
         createdBy: "user",
@@ -332,14 +480,25 @@ it.effect("continues a successful turn, persists checkpoints and stops after com
         yield* advanceGoal(yield* read, [astra], ready, time);
         yield* worker.drain();
       });
-      assert.deepEqual(yield* store.activeUniversalGoalIds(), [parentThreadId]);
-      const change = (control: string) =>
+      const change = (control: string, id = control) =>
         orchestrator.dispatch({
           type: "thread.metadata.update",
-          commandId: CommandId.make("meta:" + control),
+          commandId: CommandId.make("meta:" + id),
           threadId: parentThreadId,
           universalGoalControl: control,
         });
+      yield* tick;
+      assert.include((yield* read).universalGoal!, {
+        status: "paused",
+        reason: "Paused before start",
+        wakeUpTime: localClock(nowMs + 4 * hour),
+        morningReserve: 65,
+        turns: 0,
+      });
+      assert.deepEqual(yield* store.activeUniversalGoalIds(), []);
+      assert.lengthOf(turns, 0);
+      yield* change("resume", "initial-resume");
+      assert.deepEqual(yield* store.activeUniversalGoalIds(), [parentThreadId]);
       const stale = yield* read;
       yield* change("pause");
       yield* advanceGoal(stale, [astra], ready, nowMs);

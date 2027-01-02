@@ -3600,6 +3600,8 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
+    allowUniversalGoal,
+    activeUniversalGoal: activeThreadShell?.universalGoal ?? null,
     freshSessionAvailable: freshSessionCommandAvailable,
     onForkLatest,
     resumeCompactionTokens,
@@ -4668,6 +4670,8 @@ export default function ChatView(props: ChatViewProps) {
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 allowUniversalGoal={allowUniversalGoal}
+                                universalGoal={activeThreadShell?.universalGoal ?? null}
+                                onChangeUniversalGoal={changeUniversalGoalStable}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}

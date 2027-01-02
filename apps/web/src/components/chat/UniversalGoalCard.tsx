@@ -1,14 +1,18 @@
 import {
+  DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE,
   UNIVERSAL_GOAL_MODEL_ALIASES,
   UNIVERSAL_GOAL_STRATEGIES,
   activeUniversalGoalCooldowns,
   effectiveUniversalGoalMaxTurns,
   formatUniversalGoalDeadlineInput,
   formatUniversalGoalModelsSummary,
+  formatUniversalGoalMorningControl,
+  formatUniversalGoalMorningSummary,
+  parseUniversalGoalMorningReserve,
   toggleUniversalGoalModel,
 } from "@t3tools/client-runtime/state/universal-goal";
 import type { UniversalGoal } from "@t3tools/contracts/orchestrationV2";
-import { T, useGT } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import { ChevronDownIcon, PauseIcon, PlayIcon, TargetIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../ui/badge";
@@ -43,11 +47,18 @@ export function UniversalGoalCard({
   const [maxTurnsDraft, setMaxTurnsDraft] = useState(() =>
     String(effectiveUniversalGoalMaxTurns(goal)),
   );
+  const [wakeUpDraft, setWakeUpDraft] = useState(() => goal.wakeUpTime ?? "");
+  const [morningReserveDraft, setMorningReserveDraft] = useState(() =>
+    goal.morningReserve === null || goal.morningReserve === undefined
+      ? String(DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE)
+      : String(goal.morningReserve),
+  );
   const [renderedAt] = useState(() => Date.now());
 
   const active = goal.status === "active";
   const maxTurns = effectiveUniversalGoalMaxTurns(goal);
   const modelSummary = formatUniversalGoalModelsSummary(goal);
+  const morningSummary = formatUniversalGoalMorningSummary(goal);
   const cooldowns = activeUniversalGoalCooldowns(goal.cooldowns, renderedAt);
   const statusVariant =
     goal.status === "active" ? "success" : goal.status === "paused" ? "warning" : "secondary";
@@ -76,6 +87,22 @@ export function UniversalGoalCard({
       return;
     }
     void send(`until ${parsed.toISOString()}`);
+  }
+
+  function submitMorning() {
+    const reserve = morningReserveDraft.trim()
+      ? parseUniversalGoalMorningReserve(morningReserveDraft)
+      : DEFAULT_UNIVERSAL_GOAL_MORNING_RESERVE;
+    if (reserve === null) {
+      setError(gt`Enter a morning reserve between 0 and 100.`);
+      return;
+    }
+    const control = formatUniversalGoalMorningControl(wakeUpDraft, reserve);
+    if (control === null) {
+      setError(gt`Enter a valid wake-up time.`);
+      return;
+    }
+    void send(control);
   }
 
   return (
@@ -120,6 +147,13 @@ export function UniversalGoalCard({
               <Badge size="sm" variant="outline">
                 {modelSummary}
               </Badge>
+              {morningSummary ? (
+                <Badge size="sm" variant="outline">
+                  <T>
+                    Wake <Var>{morningSummary}</Var>
+                  </T>
+                </Badge>
+              ) : null}
               <span dir="auto" className="min-w-0 truncate text-muted-foreground">
                 {goal.reason}
               </span>
@@ -363,6 +397,64 @@ export function UniversalGoalCard({
                   </Button>
                 </form>
               </div>
+
+              <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitMorning();
+                }}
+              >
+                <label className="flex w-32 flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    <T>Wake-up time</T>
+                  </span>
+                  <Input
+                    size="compact"
+                    font="mono"
+                    type="time"
+                    aria-label={gt`Wake-up time`}
+                    value={wakeUpDraft}
+                    onChange={(event) => setWakeUpDraft(event.currentTarget.value)}
+                  />
+                </label>
+                <label className="flex w-28 flex-col gap-1">
+                  <span className="text-muted-foreground">
+                    <T>Morning reserve %</T>
+                  </span>
+                  <Input
+                    size="compact"
+                    font="mono"
+                    type="number"
+                    min={0}
+                    max={100}
+                    aria-label={gt`Morning reserve %`}
+                    value={morningReserveDraft}
+                    onChange={(event) => setMorningReserveDraft(event.currentTarget.value)}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  size="xs"
+                  variant="secondary"
+                  disabled={pending}
+                  aria-label={gt`Save morning reserve`}
+                >
+                  <T>Save</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={pending}
+                  aria-label={gt`Turn off morning reserve`}
+                  onClick={() => {
+                    setWakeUpDraft("");
+                    void send("morning off");
+                  }}
+                >
+                  <T>Off</T>
+                </Button>
+              </form>
 
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex min-w-0 flex-1 flex-col gap-1">

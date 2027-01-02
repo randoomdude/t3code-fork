@@ -12,6 +12,7 @@ import {
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type RuntimeMode,
@@ -99,11 +100,13 @@ import {
   insertComposerDraftContext,
   clearComposerDraft,
   clearComposerDraftContent,
+  clearUniversalGoalComposerDraft,
   flushComposerDrafts,
   composerContextImportsAtom,
   getComposerDraftSnapshot,
   isFreshSessionPending,
   mergeComposerDraftContent,
+  readUniversalGoalComposerDraftEntry,
   removeComposerDraftAttachment,
   scheduleUnusedComposerAttachmentCleanup,
   setComposerDraftText,
@@ -111,6 +114,7 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
+import { applyUniversalGoalComposerDraft } from "@t3tools/client-runtime/state/universal-goal";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
@@ -976,6 +980,21 @@ export function useThreadComposerState(input: {
         ? null
         : followUpAction;
 
+    const universalGoalEntry =
+      beforeDispatch === undefined && isListedThreadLineage(thread.lineage) && !thread.universalGoal
+        ? readUniversalGoalComposerDraftEntry(threadKey)
+        : undefined;
+    if (universalGoalEntry?.draft.enabled && attachments.length > 0) {
+      Dialog.alert(
+        resolve(msg("Remove attachments")),
+        resolve(msg("Remove attachments before starting a Universal goal.")),
+      );
+      return null;
+    }
+    const messageText = universalGoalEntry?.draft.enabled
+      ? applyUniversalGoalComposerDraft(text, universalGoalEntry.draft)
+      : text;
+
     // A redirect belongs to the approval it answers; the armed session waits for the next message.
     const freshContext = beforeDispatch === undefined && isFreshSessionPending(threadKey);
     const metadata = makeQueuedMessageMetadata();
@@ -996,7 +1015,7 @@ export function useThreadComposerState(input: {
       threadId: selectedThreadShell.id,
       messageId,
       commandId: CommandId.make(metadata.commandId),
-      text,
+      text: messageText,
       attachments,
       context: draft.context,
       modelSelection,
@@ -1014,6 +1033,9 @@ export function useThreadComposerState(input: {
     if (freshContext) setFreshSessionPending(threadKey, false);
     enqueuePromise.then(
       () => {
+        if (universalGoalEntry?.draft.enabled) {
+          clearUniversalGoalComposerDraft(threadKey, universalGoalEntry.revision);
+        }
         // A toggle made while this send was in flight belongs to the next message.
         if (keptFullHistory) setKeepFullHistory(threadKey, false);
         // The outbox now holds the message; a kill before the debounced save would bring the draft back.

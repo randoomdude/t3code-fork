@@ -548,6 +548,8 @@ export const UniversalGoal = Schema.Struct({
   allowCredits: Schema.Boolean,
   sessionReserve: Schema.NullOr(Schema.Number),
   weeklyReserve: Schema.NullOr(Schema.Number),
+  wakeUpTime: Schema.optional(Schema.NullOr(Schema.String)),
+  morningReserve: Schema.optional(Schema.NullOr(Schema.Number)),
   cooldowns: Schema.Record(Schema.String, Schema.Number),
 });
 export type UniversalGoal = typeof UniversalGoal.Type;

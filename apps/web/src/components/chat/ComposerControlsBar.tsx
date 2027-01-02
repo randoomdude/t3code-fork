@@ -13,6 +13,7 @@ import {
 } from "./ComposerFooterControls";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { UniversalGoal } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -28,6 +29,7 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { UniversalGoalComposerControl } from "./UniversalGoalComposerControl";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -85,6 +87,12 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  allowUniversalGoal: boolean;
+  universalGoal: UniversalGoal | null;
+  onChangeUniversalGoal: ((control: string) => Promise<string | null>) | undefined;
+  universalGoalDraftKey: string;
+  hasAttachments: boolean;
+  multipleModelsActive: boolean;
 }) {
   const {
     environmentId,
@@ -130,6 +138,12 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    allowUniversalGoal,
+    universalGoal,
+    onChangeUniversalGoal,
+    universalGoalDraftKey,
+    hasAttachments,
+    multipleModelsActive,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -265,6 +279,19 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
+      {allowUniversalGoal ? (
+        <UniversalGoalComposerControl
+          draftKey={universalGoalDraftKey}
+          goal={universalGoal}
+          onChangeGoal={onChangeUniversalGoal}
+          size={controlSize}
+          collapsed={composerControlsCollapsed}
+          disabled={providerCatalogPending || isSendBusy}
+          hasAttachments={hasAttachments}
+          multipleModelsActive={multipleModelsActive}
+          hidden={composerControlsHidden}
+        />
+      ) : null}
       {composerModelPicker}
 
       <>

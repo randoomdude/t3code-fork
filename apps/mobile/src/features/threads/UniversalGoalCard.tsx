@@ -57,6 +57,17 @@ export function UniversalGoalCard(props: {
   const morningSummary = formatUniversalGoalMorningSummary(goal);
   const cooldowns = activeUniversalGoalCooldowns(goal.cooldowns, renderedAt);
 
+  async function change(universalGoalControl: string) {
+    setPending(true);
+    setError("");
+    const result = await update({
+      environmentId,
+      input: { threadId, universalGoalControl },
+    });
+    setPending(false);
+    if (result._tag === "Failure") setError(gt`Could not update goal`);
+  }
+
   function saveMorningReserve() {
     const wakeTrimmed = wakeUpDraft.trim();
     const normalizedWake = wakeTrimmed ? normalizeUniversalGoalClockTime(wakeTrimmed) : null;
@@ -79,17 +90,6 @@ export function UniversalGoalCard(props: {
     }
     setMorningError("");
     void change(control);
-  }
-
-  async function change(universalGoalControl: string) {
-    setPending(true);
-    setError("");
-    const result = await update({
-      environmentId,
-      input: { threadId, universalGoalControl },
-    });
-    setPending(false);
-    if (result._tag === "Failure") setError(gt`Could not update goal`);
   }
 
   return (

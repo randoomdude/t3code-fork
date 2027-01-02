@@ -566,41 +566,6 @@ export const readAntigravityTurnUsage = Effect.fn("AntigravityTurnOutcome.readTu
 );
 
 /**
- * agy logs a steer as user input only when it takes it, which can be long after the prompt was
- * sent, and the model has read it once a later planner step is done.
- */
-export function antigravitySteerWasRead(check: PromptOutcomeCheck, text: string) {
-  const baseline = promptBaselines.get(check);
-  if (baseline === undefined) return undefined;
-  return sameSessionLog(baseline).pipe(
-    Effect.flatMap((log) =>
-      log === undefined
-        ? Effect.succeed(false)
-        : readSteps(
-            log.path,
-            (database) =>
-              database
-                .prepare(
-                  `SELECT 1 FROM steps AS input JOIN steps AS reply ON reply.idx > input.idx
-                   WHERE input.idx > ? AND input.step_type = ? AND instr(input.step_payload, ?) > 0
-                     AND reply.step_type = ? AND reply.status = ? LIMIT 1`,
-                )
-                .get(
-                  baseline.startIndex,
-                  USER_INPUT_STEP_TYPE,
-                  new TextEncoder().encode(text),
-                  PLANNER_RESPONSE_STEP_TYPE,
-                  DONE_STEP_STATUS,
-                ) !== undefined,
-          ),
-    ),
-    Effect.map((read) => read === true),
-    Effect.orElseSucceed(() => false),
-    Effect.withSpan("AntigravityTurnOutcome.steerWasRead"),
-  );
-}
-
-/**
  * Antigravity reports an upstream API failure as a chat message and `end_turn`. Its
  * session log ends that turn with an error step, so the check reads only steps the
  * current prompt added, read-only, from this session's own unlinked database. Without

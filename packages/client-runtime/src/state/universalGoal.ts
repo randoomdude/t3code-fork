@@ -33,7 +33,7 @@ export const UNIVERSAL_GOAL_AUTO_MODELS: ReadonlyArray<string> = [
   "deepseek",
   "qwen",
 ];
-export const UNIVERSAL_GOAL_CONTROL_VERBS: ReadonlySet<string> = new Set([
+const UNIVERSAL_GOAL_CONTROL_VERBS: ReadonlySet<string> = new Set([
   "pause",
   "resume",
   "retry",
